@@ -10,8 +10,8 @@ First run
   3. Use Stop (not the window X) for a clean shutdown; closing the window asks first.
 
 Keep AstroLauncherGUI.exe and AstroLauncher.exe in the same folder (the GUI starts
-AstroLauncher.exe for you). The launcher's own self-update is switched off in this
-build, so it will not replace itself with a different version.
+AstroLauncher.exe for you, with its self-update switched off so it never replaces
+itself with a different program). If you ever run AstroLauncher.exe by hand, add -U.
 
 Windows may show "Windows protected your PC" because the file is not code-signed:
 choose "More info" then "Run anyway". Antivirus tools sometimes flag PyInstaller

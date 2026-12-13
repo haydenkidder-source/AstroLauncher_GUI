@@ -248,6 +248,9 @@ class AstroLauncher():
             self.start_WebHookLoop()
             AstroLogging.setup_loggingPath(
                 astroPath=self.astroPath, logRetention=int(self.launcherConfig.LogRetentionDays))
+            # Remember the command-line override separately: refresh_launcher_config()
+            # re-reads Launcher.ini later and would otherwise silently undo -U.
+            self.disable_auto_update = bool(disable_auto_update)
             if disable_auto_update is not None:
                 self.launcherConfig.AutoUpdateLauncherSoftware = not disable_auto_update
             self.version = ALVERSION
@@ -696,7 +699,7 @@ class AstroLauncher():
                 if not self.launcherConfig.UpdateOnServerRestart and serverStart:
                     return
 
-                if self.isExecutable and aupdate:
+                if self.isExecutable and aupdate and not self.disable_auto_update:
                     self.autoupdate_launcher(data)
         except:
             AstroLogging.logPrint(
@@ -1093,6 +1096,14 @@ if __name__ == "__main__":
                             help="Accept save commands from standard input")
 
         args = parser.parse_args()
+        # A frozen exe ignores PYTHONIOENCODING; when output is piped (the GUI reads UTF-8)
+        # make the streams UTF-8 so player names / chat are not garbled.
+        if args.stdin_control or not (sys.stdout and sys.stdout.isatty()):
+            for _stream in (sys.stdout, sys.stderr):
+                try:
+                    _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+                except (AttributeError, ValueError, OSError):
+                    pass
         if args.daemon:
             if args.consolepid and args.launcherpid:
                 kernel32 = ctypes.WinDLL('kernel32')
