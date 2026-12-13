@@ -12,27 +12,14 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from . import actors, astro_save
+from .snapshot import MAX_SAVE_BYTES, WorldSnapshot, parse_world
 
 
 SAVE_NAME = re.compile(
     r"(.+)\$c?\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.savegame", re.IGNORECASE,
 )
-MAX_SAVE_BYTES = 256 * 1024 * 1024
 QUICK_POLL_MS = 250
 SAVE_REQUEST_TIMEOUT = 30
-
-
-@dataclass(frozen=True)
-class WorldSnapshot:
-    file_name: str
-    mtime: float  # Unix timestamp
-    size_bytes: int
-    parsed_at: datetime
-    parse_seconds: float
-    summary: dict
-    inventory: list
-    warning_count: int
 
 
 @dataclass(frozen=True)
@@ -45,14 +32,6 @@ class _SaveFile:
         info = self.path.stat()
         return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns == self.mtime_ns
                 and info.st_size == self.size_bytes)
-
-
-def parse_world(path):
-    """Return (summary, inventory, warning_count) for a save path."""
-    save = astro_save.load_save(path)
-    if "raw" in save:
-        raise ValueError("incomplete GVAS data")
-    return astro_save.summarize(save), actors.actor_inventory(save), len(save["warnings"])
 
 
 def _read_save(save_file, parse, results):

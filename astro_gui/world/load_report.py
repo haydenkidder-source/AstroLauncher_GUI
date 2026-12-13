@@ -1,0 +1,192 @@
+"""Build local world-load reports from actor inventories and save metadata."""
+
+import argparse
+from collections import Counter
+from collections.abc import Mapping
+from datetime import datetime, timezone
+import math
+from pathlib import Path
+import time
+
+from .actors import _catalog
+from .hotspots import (ATTACHMENT_INFORMATION_AVAILABLE, DEFAULT_CELL_SIZE,
+                       find_hotspots, is_loose_candidate)
+from .snapshot import MAX_SAVE_BYTES, WorldSnapshot, parse_world
+
+
+def _rank(counts):
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+
+def snapshot_counts(snapshot):
+    """Return the aggregate fields shared by reports and recorded snapshots."""
+    categories, classes, candidates, minerals, unverified = (Counter() for _ in range(5))
+    catalog = _catalog()
+    for item in snapshot.inventory:
+        kind, category = item["class"], item["category"]
+        classes[kind] += 1
+        categories[category] += 1
+        if is_loose_candidate(item):
+            candidates[kind] += 1
+        if category == "resource_nugget":
+            entry = catalog.get(kind)
+            if entry and entry["confidence"] == "verified" and entry["category"] == category:
+                label = entry["label"]
+                mineral = label[:-len(" nuggets")] if label.endswith(" nuggets") else label
+                minerals[mineral] += 1
+            else:
+                unverified[kind] += 1
+    return {
+        "save_file": snapshot.file_name, "size_bytes": snapshot.size_bytes,
+        "total_actors": len(snapshot.inventory), "parse_seconds": snapshot.parse_seconds,
+        "tether_count": snapshot.summary.get("tether_count"),
+        "category_counts": dict(_rank(categories)), "class_counts": dict(_rank(classes)),
+        "loose_candidates": {
+            "total": sum(candidates.values()), "by_class": dict(_rank(candidates)),
+            "by_mineral": dict(_rank(minerals)), "unverified_nuggets_by_class": dict(_rank(unverified)),
+            "attachment_information_available": ATTACHMENT_INFORMATION_AVAILABLE,
+        },
+    }
+
+
+def _count_changes(current, previous):
+    changes = {key: current.get(key, 0) - previous.get(key, 0)
+               for key in current.keys() | previous.keys()}
+    return {key: changes[key] for key in sorted(changes) if changes[key]}
+
+
+def _compare(current, previous):
+    loose, before_loose = current["loose_candidates"], previous["loose_candidates"]
+    tethers, before_tethers = current["tether_count"], previous["tether_count"]
+    growth = current["size_bytes"] - previous["size_bytes"]
+    return {
+        "total_actors": current["total_actors"] - previous["total_actors"],
+        "category_counts": _count_changes(current["category_counts"], previous["category_counts"]),
+        "class_counts": _count_changes(current["class_counts"], previous["class_counts"]),
+        "loose_candidates": loose["total"] - before_loose["total"],
+        "by_mineral": _count_changes(loose["by_mineral"], before_loose["by_mineral"]),
+        "tether_count": tethers - before_tethers if None not in (tethers, before_tethers) else None,
+        "save_growth_bytes": growth,
+        "save_growth_percent": 100 * growth / previous["size_bytes"] if previous["size_bytes"] else None,
+    }
+
+
+def evaluate_alerts(report, thresholds=None):
+    """Return values at or above explicitly configured limits. Defaults to off.
+
+    Keys are total_actors, loose_candidates, largest_hotspot, tether_count,
+    size_bytes, and save_growth_bytes. Unavailable values skip evaluation.
+    """
+    if not thresholds:
+        return []
+    values = {key: report[key] for key in ("total_actors", "tether_count", "size_bytes")}
+    values.update(
+        loose_candidates=report["loose_candidates"]["total"],
+        largest_hotspot=report["top_hotspots"][0]["count"] if report["top_hotspots"] else 0,
+        save_growth_bytes=report["deltas"]["save_growth_bytes"] if report["deltas"] else None,
+    )
+    triggered = []
+    for metric, threshold in thresholds.items():
+        if metric not in values:
+            raise ValueError(f"Unknown alert metric {metric!r}")
+        if type(threshold) not in (int, float) or not math.isfinite(threshold) or threshold < 0:
+            raise ValueError(f"Alert threshold for {metric!r} must be nonnegative and finite")
+        value = values[metric]
+        if value is not None and value >= threshold:
+            triggered.append({"metric": metric, "value": value, "threshold": threshold})
+    return triggered
+
+
+def build_report(world_snapshot, previous_snapshot=None, *, thresholds=None, cell_size=DEFAULT_CELL_SIZE):
+    """Build a report. The previous snapshot can also be a WorldHistory row."""
+    report = snapshot_counts(world_snapshot)
+    hotspots = find_hotspots(world_snapshot.inventory, cell_size)
+    warnings = ["Loose candidates may include stored or attached items. Attachment information is unavailable."]
+    if world_snapshot.warning_count:
+        warnings.append(f"Save parser reported {world_snapshot.warning_count:,} warnings.")
+    if world_snapshot.summary.get("actor_table_complete") is False:
+        warnings.append("The actor table is incomplete. Counts cover the decoded rows.")
+    elif "actor_count" not in world_snapshot.summary and not world_snapshot.inventory:
+        warnings.append("No world actor table was decoded.")
+    if hotspots["unmapped_candidates"]:
+        warnings.append(f"{hotspots['unmapped_candidates']:,} loose candidates lack usable XYZ or a planet assignment.")
+    previous = (snapshot_counts(previous_snapshot) if previous_snapshot is not None
+                and not isinstance(previous_snapshot, Mapping) else previous_snapshot)
+    report.update(
+        deltas=_compare(report, previous) if previous is not None else None,
+        top_classes=list(report["class_counts"].items())[:10],
+        top_hotspots=hotspots["clusters"][:5],
+        unmapped_candidates=hotspots["unmapped_candidates"],
+        attachment_information_available=hotspots["attachment_information_available"],
+        warnings=warnings,
+    )
+    report["alerts"] = evaluate_alerts(report, thresholds)
+    return report
+
+
+def read_snapshot(path):
+    """Read a save in place for a one-off report without importing Qt."""
+    path = Path(path)
+    before = path.stat()
+    if before.st_size > MAX_SAVE_BYTES:
+        raise ValueError("save exceeds the 256 MiB limit")
+    start = time.monotonic()
+    summary, inventory, warnings = parse_world(path)
+    after = path.stat()
+    if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
+        raise ValueError("save changed while being read")
+    return WorldSnapshot(path.name, before.st_mtime, before.st_size, datetime.now(timezone.utc),
+                         time.monotonic() - start, summary, inventory, warnings)
+
+
+def _print_counts(heading, rows):
+    print(f"\n{heading}")
+    for name, count in rows:
+        print(f"  {count:>7,d}  {name}")
+    if not rows:
+        print("  None")
+
+
+def _display_class(kind):
+    label = _catalog().get(kind, {}).get("label")
+    return f"{label} ({kind})" if label else kind
+
+
+def _print_report(report):
+    print(f"World load for {report['save_file']}")
+    print(f"{report['total_actors']:,} world actors | {report['size_bytes']:,} bytes on disk")
+    tethers = report["tether_count"]
+    print(f"Placed tether posts  {tethers:,}" if tethers is not None else "Placed tether posts  unavailable")
+    loose = report["loose_candidates"]
+    print(f"Loose candidates  {loose['total']:,}")
+    _print_counts("Actor categories", list(report["category_counts"].items()))
+    _print_counts("Top actor classes", [(_display_class(kind), n) for kind, n in report["top_classes"]])
+    _print_counts("Loose-candidate nuggets by verified resource label", list(loose["by_mineral"].items()))
+    if loose["unverified_nuggets_by_class"]:
+        _print_counts("Nuggets with unverified labels", list(loose["unverified_nuggets_by_class"].items()))
+    print("\nLoose-candidate hotspots")
+    for cluster in report["top_hotspots"]:
+        classes = ", ".join(f"{_display_class(kind)} ({count:,})" for kind, count in cluster["top_classes"])
+        print(f"  {cluster['count']:,} candidates within {cluster['radius'] / 100:,.1f} m of the centre")
+        print(f"    {cluster['location']}")
+        print(f"    {classes}")
+    if not report["top_hotspots"]:
+        print("  None")
+    for warning in report["warnings"]:
+        print(f"\n{warning}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Report world load and loose-candidate hotspots from a local save.")
+    parser.add_argument("file", type=Path, metavar="FILE")
+    args = parser.parse_args(argv)
+    try:
+        report = build_report(read_snapshot(args.file))
+    except Exception as exc:
+        # Parser exceptions can include private data from the save.
+        parser.error(f"Could not build a report for {args.file.name} ({type(exc).__name__}).")
+    _print_report(report)
+
+
+if __name__ == "__main__":
+    main()

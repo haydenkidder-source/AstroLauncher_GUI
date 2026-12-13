@@ -1,0 +1,250 @@
+"""Local SQLite history for one server. Stored timestamps are UTC Unix seconds."""
+
+from bisect import bisect_left
+from collections import Counter
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
+import json
+import math
+from pathlib import Path
+import sqlite3
+import time
+
+from .load_report import snapshot_counts
+
+
+HEALTH_RETENTION_SECONDS = 30 * 24 * 60 * 60
+HEALTH_INTERVAL_SECONDS = 10
+IDLE_FPS = 3.5
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS world_snapshots (
+    id INTEGER PRIMARY KEY, ts REAL NOT NULL, save_file TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL, total_actors INTEGER NOT NULL,
+    category_counts_json TEXT NOT NULL, class_counts_json TEXT NOT NULL,
+    loose_candidates_json TEXT NOT NULL, tether_count INTEGER, parse_seconds REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS world_snapshots_ts ON world_snapshots (ts, id);
+CREATE TABLE IF NOT EXISTS health_samples (
+    ts REAL PRIMARY KEY, launcher_status TEXT NOT NULL, avg_fps REAL,
+    players_in_game INTEGER, players_known INTEGER
+);
+CREATE TABLE IF NOT EXISTS lag_marks (
+    id INTEGER PRIMARY KEY, ts REAL NOT NULL, note TEXT
+);
+"""
+_COUNT_FIELDS = ("category_counts", "class_counts", "loose_candidates")
+_WORLD_METRICS = ("total_actors", "size_bytes", "tether_count", "parse_seconds")
+_HEALTH_METRICS = ("avg_fps", "players_in_game", "players_known")
+
+
+class WorldHistory:
+    """Open or create <server>/AstroLauncherGUI/history.sqlite, or use db_path.
+
+    Connections belong to individual calls. SQLite serializes writers even
+    when different WorldHistory instances use the same file.
+    """
+
+    def __init__(self, server_folder=None, *, db_path=None):
+        if db_path is None:
+            if server_folder is None:
+                raise ValueError("A server folder or db_path is required")
+            db_path = Path(server_folder) / "AstroLauncherGUI" / "history.sqlite"
+        self.path = Path(db_path).resolve()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.executescript(_SCHEMA)
+            self._prune_health(connection, time.time())
+
+    @contextmanager
+    def _connect(self):
+        with closing(sqlite3.connect(self.path, timeout=10)) as connection:
+            connection.row_factory = sqlite3.Row
+            with connection:
+                yield connection
+
+    def record_world_snapshot(self, snapshot):
+        """Record aggregate counts at WorldSnapshot.parsed_at and return the row ID."""
+        counts = snapshot_counts(snapshot)
+        payloads = [json.dumps(counts[key], ensure_ascii=False) for key in _COUNT_FIELDS]
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """INSERT INTO world_snapshots
+                   (ts, save_file, size_bytes, total_actors, category_counts_json,
+                    class_counts_json, loose_candidates_json, tether_count, parse_seconds)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (snapshot.parsed_at.timestamp(), counts["save_file"], counts["size_bytes"],
+                 counts["total_actors"], *payloads, counts["tether_count"], counts["parse_seconds"]),
+            )
+            return cursor.lastrowid
+
+    def record_health(self, snapshot):
+        """Record reachable ServerSnapshot telemetry if ten seconds from any stored sample."""
+        if not snapshot.reachable:
+            return False
+        ts = snapshot.fetched_at.timestamp()
+        now = time.time()
+        with self._connect() as connection:
+            self._prune_health(connection, now)
+            if ts < now - HEALTH_RETENTION_SECONDS:
+                return False
+            cursor = connection.execute(
+                """INSERT INTO health_samples (ts, launcher_status, avg_fps, players_in_game, players_known)
+                   SELECT ?, ?, ?, ?, ?
+                   WHERE NOT EXISTS (SELECT 1 FROM health_samples WHERE ts > ? AND ts < ?)""",
+                (ts, snapshot.launcher_status, snapshot.avg_fps, snapshot.players_in_game,
+                 snapshot.players_known, ts - HEALTH_INTERVAL_SECONDS, ts + HEALTH_INTERVAL_SECONDS),
+            )
+            return cursor.rowcount == 1
+
+    def mark_lag(self, note=None):
+        """Store a lag observation at the current time and return its row ID."""
+        with self._connect() as connection:
+            return connection.execute("INSERT INTO lag_marks (ts, note) VALUES (?, ?)",
+                                      (time.time(), note)).lastrowid
+
+    def latest_snapshot(self):
+        """Return the newest world snapshot as a dict with decoded counts, or None."""
+        with self._connect() as connection:
+            row = connection.execute("SELECT * FROM world_snapshots ORDER BY ts DESC, id DESC LIMIT 1").fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        for field in _COUNT_FIELDS:
+            result[field] = json.loads(result.pop(field + "_json"))
+        return result
+
+    def series(self, metric, since=None):
+        """Return ordered (ts, value) pairs at or after since (UTC seconds or datetime).
+
+        Metrics include total_actors, tether_count, size_bytes, parse_seconds,
+        loose_candidates, category:<name>, class:<name>, mineral:<verified name>,
+        avg_fps, players_in_game, and players_known. Missing count keys give zero.
+        Health series show raw telemetry, including idle samples.
+        """
+        start = since.timestamp() if isinstance(since, datetime) else since
+        if start is None:
+            start = -math.inf
+        with self._connect() as connection:
+            if metric in _HEALTH_METRICS:
+                start = max(start, time.time() - HEALTH_RETENTION_SECONDS)
+                return [tuple(row) for row in connection.execute(
+                    f"SELECT ts, {metric} FROM health_samples WHERE ts >= ? ORDER BY ts", (start,))]
+            if metric in _WORLD_METRICS:
+                return [tuple(row) for row in connection.execute(
+                    f"SELECT ts, {metric} FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))]
+
+            group, sep, name = metric.partition(":")
+            if sep and name and group in ("category", "class"):
+                column = group + "_counts_json"
+                rows = connection.execute(
+                    f"SELECT ts, {column} FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))
+                return [(ts, json.loads(counts).get(name, 0)) for ts, counts in rows]
+            if (group == "mineral" and sep and name) or metric == "loose_candidates":
+                rows = connection.execute(
+                    "SELECT ts, loose_candidates_json FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))
+                if group == "mineral":
+                    return [(ts, json.loads(counts)["by_mineral"].get(name, 0)) for ts, counts in rows]
+                return [(ts, json.loads(counts)["total"]) for ts, counts in rows]
+        raise ValueError(f"Unknown history metric {metric!r}")
+
+    def compare_lag_to_baseline(self):
+        """Compare the nearest save per lag mark with the unmatched saves.
+
+        Lag averages weight each mark equally, including repeated matches.
+        Timestamp ties favor the earlier save. A count absent from a save is
+        zero. Sample sizes include both marks and distinct matched snapshots.
+        """
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            marks = [row[0] for row in connection.execute("SELECT ts FROM lag_marks")]
+            rows = connection.execute(
+                "SELECT ts, category_counts_json, class_counts_json FROM world_snapshots ORDER BY ts, id"
+            ).fetchall()
+
+        times = [row[0] for row in rows]
+        matches = Counter(_nearest_index(times, mark) for mark in marks) if times else Counter()
+        baseline_size = len(rows) - len(matches)
+        result = {"status": "ok", "lag_marks": len(marks), "snapshot_count": len(rows),
+                  "lag_samples": sum(matches.values()), "lag_snapshot_count": len(matches),
+                  "baseline_samples": baseline_size, "categories": {}, "classes": {}}
+        if len(marks) < 2 or len(rows) < 5:
+            result.update(status="not enough data", reason="At least two lag marks and five snapshots are required.")
+        elif not baseline_size:
+            result.update(status="not enough data", reason="Every snapshot matched a lag mark. A baseline is required.")
+        else:
+            result["categories"] = _compare_counts(rows, 1, matches, len(marks), baseline_size)
+            result["classes"] = _compare_counts(rows, 2, matches, len(marks), baseline_size)
+        return result
+
+    def health_summary(self, window=3600, *, fps_below=None):
+        """Summarize a trailing window in seconds (or timedelta) over active FPS.
+
+        Idle samples have zero players or FPS at or below 3.5. Samples with
+        missing FPS or unconfirmed player activity are counted separately.
+        low_fps_samples is None until a caller supplies an FPS cutoff.
+        """
+        seconds = window.total_seconds() if isinstance(window, timedelta) else window
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("window must be finite and nonnegative")
+        if fps_below is not None and (not math.isfinite(fps_below) or fps_below <= 0):
+            raise ValueError("fps_below must be positive and finite")
+        now = time.time()
+        start = now - min(seconds, HEALTH_RETENTION_SECONDS)
+        with self._connect() as connection:
+            row = connection.execute(
+                """WITH readings AS (
+                       SELECT CASE
+                                  WHEN players_in_game = 0 OR avg_fps <= ? THEN 'idle'
+                                  WHEN players_in_game > 0 AND avg_fps IS NOT NULL THEN 'active'
+                                  ELSE 'unknown'
+                              END AS state, avg_fps AS fps
+                       FROM health_samples WHERE ts BETWEEN ? AND ?
+                   )
+                   SELECT COUNT(*) AS samples,
+                          COUNT(CASE WHEN state = 'idle' THEN 1 END) AS idle_samples,
+                          COUNT(CASE WHEN state = 'unknown' THEN 1 END) AS unknown_samples,
+                          COUNT(CASE WHEN state = 'active' THEN 1 END) AS active_samples,
+                          AVG(CASE WHEN state = 'active' THEN fps END) AS avg_fps,
+                          MIN(CASE WHEN state = 'active' THEN fps END) AS min_fps,
+                          MAX(CASE WHEN state = 'active' THEN fps END) AS max_fps,
+                          CASE WHEN ? IS NOT NULL
+                               THEN COUNT(CASE WHEN state = 'active' AND fps < ? THEN 1 END)
+                          END AS low_fps_samples
+                   FROM readings""",
+                (IDLE_FPS, start, now, fps_below, fps_below),
+            ).fetchone()
+        return dict(row)
+
+    def prune(self):
+        """Delete health samples older than 30 days and return the deleted count."""
+        with self._connect() as connection:
+            return self._prune_health(connection, time.time())
+
+    @staticmethod
+    def _prune_health(connection, now):
+        return connection.execute("DELETE FROM health_samples WHERE ts < ?",
+                                  (now - HEALTH_RETENTION_SECONDS,)).rowcount
+
+
+def _nearest_index(times, mark):
+    insert_at = bisect_left(times, mark)
+    if insert_at == 0:
+        return 0
+    earlier = times[insert_at - 1]
+    if insert_at == len(times) or mark - earlier <= times[insert_at] - mark:
+        return bisect_left(times, earlier)
+    return insert_at
+
+
+def _compare_counts(rows, column, matches, lag_size, baseline_size):
+    lag, baseline = Counter(), Counter()
+    for index, row in enumerate(rows):
+        counts = json.loads(row[column])
+        weight = matches.get(index)
+        if weight is None:
+            baseline.update(counts)
+        else:
+            lag.update({name: count * weight for name, count in counts.items()})
+    return {name: {"lag_average": lag[name] / lag_size, "baseline_average": baseline[name] / baseline_size}
+            for name in sorted(lag.keys() | baseline.keys())}
