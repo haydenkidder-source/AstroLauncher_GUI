@@ -67,3 +67,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+    sys.stdout.flush()
+    os._exit(0)  # a still-running history worker thread must not keep this diagnostic alive
