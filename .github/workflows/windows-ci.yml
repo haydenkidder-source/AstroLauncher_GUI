@@ -1,0 +1,56 @@
+name: Windows CI
+
+# Runs the GUI and launcher tests on real Windows (the fake-launcher tests drive the
+# Windows helper: private console, job object, stdin stop command).
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows / Python ${{ matrix.python-version }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-gui.txt
+
+      - name: Install dependencies (same file run_gui.bat uses)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-gui.txt
+
+      - name: Compile all sources
+        run: python -m compileall -q AstroLauncher.py AstroLauncherGUI.py astro_gui cogs tools
+
+      - name: Launcher starts
+        run: python AstroLauncher.py --help
+
+      - name: Unit tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $mods = Get-ChildItem tests -Filter 'test_*.py' | Sort-Object Name | ForEach-Object { "tests.$($_.BaseName)" }
+          python -m unittest -v $mods 2>&1 | Tee-Object -FilePath test.log
+          exit $LASTEXITCODE
+
+      - name: Show failures as annotations
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path test.log) {
+            $tail = (Get-Content test.log -Tail 120) -join "`n"
+            $tail = $tail.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+            Write-Host "::error title=unittest output (last 120 lines)::$tail"
+          }

@@ -19,6 +19,9 @@ from cogs.AstroLogging import AstroLogging
 from cogs.AstroRCON import AstroRCON
 
 
+SHUTDOWN_TIMEOUT = 30
+
+
 class AstroDedicatedServer():
     """
         The Dedicated Server Class.
@@ -578,18 +581,43 @@ class AstroDedicatedServer():
 
     def kill_server(self, reason, save=False, killLauncher=True):
         AstroLogging.logPrint(f"Kill Server: {reason}")
+        graceful = False
+        try:
+            graceful = save and self.AstroRCON is not None and self.AstroRCON.connected
+            if graceful and self.busy != "Saving":
+                if not self.saveGame(shutdown=True):
+                    AstroLogging.logPrint("Save command failed before shutdown", "warning")
+        except Exception as exc:
+            AstroLogging.logPrint(f"Could not save before shutdown: {exc}", "warning")
         try:
             self.busy = "Kill"
             self.setStatus("shutdown")
         except:
             pass
-        try:
-            if save:
-                self.AstroRCON.lock = False
+        if graceful:
+            # Capture descendants before shutdown can make the parent disappear.
+            processes = []
+            try:
+                server = psutil.Process(self.process.pid)
+                processes.append(server)
+                processes.extend(server.children(recursive=True))
+            except Exception as exc:
+                AstroLogging.logPrint(f"Could not inspect the server process tree: {exc}", "warning")
+            try:
                 self.shutdownServer()
-                time.sleep(1)
-        except:
-            pass
+            except Exception as exc:
+                AstroLogging.logPrint(f"Could not request server shutdown: {exc}", "warning")
+            try:
+                if processes:
+                    AstroLogging.logPrint("Waiting for the server to save and exit...")
+                    _, alive = psutil.wait_procs(processes, timeout=SHUTDOWN_TIMEOUT)
+                    if alive:
+                        AstroLogging.logPrint(
+                            f"Server did not exit within {SHUTDOWN_TIMEOUT} s, killing it", "warning")
+                    else:
+                        AstroLogging.logPrint("Server exited cleanly")
+            except Exception as exc:
+                AstroLogging.logPrint(f"Could not wait for server exit: {exc}", "warning")
         try:
             self.deregister_all_server()
         except:

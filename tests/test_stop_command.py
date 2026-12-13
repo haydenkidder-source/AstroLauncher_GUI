@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FAKE_LAUNCHER = ROOT / "tools" / "fake_launcher.py"
 LAUNCHER_METHODS = (
     "read_stdin_commands", "request_gui_stop", "_stopped_before_server_start",
-    "_gui_stop_reason", "signal_handler",
+    "signal_handler",
 )
 
 
@@ -33,7 +33,8 @@ def load_launcher_class(logger, thread_module):
     module = ast.Module(body=[ast.ClassDef(name="Launcher", bases=[], keywords=[], body=body,
                                            decorator_list=[])], type_ignores=[])
     ast.fix_missing_locations(module)
-    namespace = {"AstroLogging": logger, "_thread": thread_module, "sys": mock.MagicMock()}
+    namespace = {"AstroLogging": logger, "_thread": thread_module, "sys": mock.MagicMock(),
+                 "Thread": threading.Thread}
     exec(compile(module, "AstroLauncher.py", "exec"), namespace)  # noqa: S102
     return namespace["Launcher"], namespace
 
@@ -47,7 +48,7 @@ class TestLauncherStopCommand(unittest.TestCase):
         self.launcher = cls()
         self.launcher._gui_stop_lock = threading.Lock()
         self.launcher._gui_stop_requested = False
-        self.launcher._gui_stop_reason_used = False
+        self.launcher._shutdown_started = threading.Lock()
         self.launcher._gui_stop_ready = False
         self.launcher.DedicatedServer = mock.Mock()
 
@@ -71,15 +72,13 @@ class TestLauncherStopCommand(unittest.TestCase):
         self.thread.interrupt_main.side_effect = RuntimeError("boom")
         self.launcher.request_gui_stop()
 
-    def test_signal_handler_reports_gui_then_signal(self):
+    def test_signal_handler_keeps_gui_reason_and_ignores_fallback(self):
         self.launcher.request_gui_stop()
         self.launcher.signal_handler(None, None)
         self.launcher.signal_handler(None, None)
-        reasons = [call.kwargs["reason"] for call in self.launcher.DedicatedServer.kill_server.call_args_list]
-        self.assertEqual(reasons, ["Launcher shutting down via GUI",
-                                   "Launcher shutting down via signal"])
-        for call in self.launcher.DedicatedServer.kill_server.call_args_list:
-            self.assertIs(call.kwargs["save"], True)
+        self.launcher.DedicatedServer.kill_server.assert_called_once_with(
+            reason="Launcher shutting down via GUI", save=True)
+        self.assertIn("Shutdown already in progress", self.messages)
 
     def test_plain_signal_keeps_the_signal_reason(self):
         self.launcher.signal_handler(None, None)
@@ -90,7 +89,8 @@ class TestLauncherStopCommand(unittest.TestCase):
     def test_stdin_thread_dispatches_commands_and_survives_errors(self):
         launcher = self.launcher
         calls = []
-        launcher.request_gui_save = lambda: calls.append("save")
+        saved = threading.Event()
+        launcher.request_gui_save = lambda: (calls.append("save"), saved.set())
         launcher.request_gui_stop = lambda: (calls.append("stop"), 1 / 0)
         read_fd, write_fd = os.pipe()
         self.addCleanup(lambda: os.close(read_fd))
@@ -101,7 +101,9 @@ class TestLauncherStopCommand(unittest.TestCase):
         os.close(write_fd)
         worker.join(5)
         self.assertFalse(worker.is_alive())
-        self.assertEqual(calls, ["stop", "save", "stop"])
+        self.assertTrue(saved.wait(5))
+        self.assertEqual(calls[0], "stop")
+        self.assertCountEqual(calls, ["stop", "save", "stop"])
 
 
 try:

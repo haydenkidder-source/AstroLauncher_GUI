@@ -3,6 +3,7 @@ import json
 import socket
 import time
 from contextlib import contextmanager
+from threading import RLock
 
 from cogs.AstroLogging import AstroLogging
 
@@ -13,19 +14,27 @@ class AstroRCON():
         self.DS = DedicatedServer
         self.connected = False
         self.socket = None
-        self.lock = False
+        # A stop signal can interrupt an RCON call on the main thread.
+        self.lock = RLock()
 
     @contextmanager
-    def lockRcon(self):
+    def lockRcon(self, timeout=-1):
+        if not self.lock.acquire(timeout=timeout):
+            raise TimeoutError("RCON is busy")
         try:
-            while self.lock:
-                pass
-            self.lock = True
             yield self
-        except:
-            self.lock = False
         finally:
-            self.lock = False
+            self.lock.release()
+
+    def _send_without_reply(self, command):
+        # Neither save nor shutdown expects a reply. Bound sendall itself too.
+        sock = self.socket
+        previous = sock.gettimeout()
+        try:
+            sock.settimeout(2)
+            sock.sendall(command)
+        finally:
+            sock.settimeout(previous)
 
     def run(self):
         # pylint: disable=protected-access
@@ -113,11 +122,11 @@ class AstroRCON():
 
     def DSSaveGame(self, name=None):
         try:
-            with self.lockRcon() as s:
+            with self.lockRcon(timeout=2) as s:
                 if name is not None:
-                    s.socket.sendall(f"DSSaveGame {name}\n".encode())
+                    s._send_without_reply(f"DSSaveGame {name}\n".encode())
                 else:
-                    s.socket.sendall(b"DSSaveGame\n")
+                    s._send_without_reply(b"DSSaveGame\n")
                 #rawdata = AstroRCON.recvall(s.socket)
                 #parsedData = AstroRCON.parseData(rawdata)
                 # pprint(parsedData)
@@ -142,7 +151,7 @@ class AstroRCON():
 
     def DSServerShutdown(self):
         try:
-            self.socket.sendall(b"DSServerShutdown\n")
+            self._send_without_reply(b"DSServerShutdown\n")
             #rawdata = AstroRCON.recvall(self.socket)
             #parsedData = AstroRCON.parseData(rawdata)
             # pprint(parsedData)
