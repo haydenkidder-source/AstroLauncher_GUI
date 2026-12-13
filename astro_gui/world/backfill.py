@@ -43,13 +43,18 @@ def _candidates(directory, current, active, recorded, stopping):
 
 
 def _lower_priority():
-    if os.name == "nt":
+    if os.name != "nt":
+        return
+    try:
         from ctypes import WinDLL, c_int, wintypes
 
         kernel = WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentThread.restype = wintypes.HANDLE
         kernel.SetThreadPriority.argtypes = (wintypes.HANDLE, c_int)
         kernel.SetThreadPriority(kernel.GetCurrentThread(), -1)  # THREAD_PRIORITY_BELOW_NORMAL
+    except Exception:
+        # Running at normal priority is acceptable.
+        pass
 
 
 def _read_when_idle(source, parse, read_lock, live_pending, stopping):
@@ -93,7 +98,13 @@ def backfill_history(folder, directory, current, active, parse, read_lock, live_
             if stopping.is_set():
                 return
             if snapshot is not None:
-                history.record_world_snapshot(snapshot, historical_at=saved_at)
+                try:
+                    history.record_world_snapshot(snapshot, historical_at=saved_at)
+                except sqlite3.Error:
+                    return
+                except Exception:
+                    # An unusable parse result is skipped like a corrupt file.
+                    pass
             progress.put((index, len(files)))
             stopping.wait(PAUSE_SECONDS)
     except (OSError, sqlite3.Error):

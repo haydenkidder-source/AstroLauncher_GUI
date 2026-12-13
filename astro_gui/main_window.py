@@ -10,9 +10,9 @@ from queue import Empty, SimpleQueue
 import time
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QFileDialog, QFrame, QLineEdit, QMainWindow,
+    QButtonGroup, QCheckBox, QFileDialog, QFrame, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -30,6 +30,9 @@ IS_WINDOWS = os.name == "nt"
 STOP_SIGNAL_DELAY_MS = 6000  # fall back to a console signal if the stdin stop is ignored
 STOP_TIMEOUT_MS = 20000
 MAX_LOG_BLOCKS = 5000
+HEADLESS_PLATFORMS = ("offscreen", "minimal")  # no user can answer the close prompt there
+CLOSE_PROMPT = ("The server is running. Closing the GUI will stop it, saving first. "
+                "Stop the server and close?")
 PAGES = ("Overview", "Console", "Players", "World", "Settings")
 STATUSES = {
     "stopped": ("Stopped", MUTED),
@@ -70,8 +73,9 @@ class MainWindow(QMainWindow):
     world_snapshot_error = Signal(str)
 
     def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None, *,
-                 launcher_args=(), world_parse=None):
+                 launcher_args=(), world_parse=None, confirm_close=True):
         super().__init__()
+        self.confirm_close = confirm_close  # False: closing a running server never asks
         self.setWindowTitle("AstroLauncher")
         self.resize(1180, 720)
         self.launcher_script = launcher_script
@@ -606,11 +610,10 @@ class MainWindow(QMainWindow):
         self.proc.start()
 
     def _on_started(self):
-        if self._closing:
-            self.proc.kill()
-            return
         if self._stop_requested:
             self._send_stop_command()
+        if self._closing:
+            return  # a graceful stop is under way; nothing to poll or sample
         if not self._web_disabled:
             self.poll_timer.start(150)
         self._sample_process()
@@ -652,6 +655,9 @@ class MainWindow(QMainWindow):
     def stop(self):
         if self.proc is None or self.status == "stopping":
             return
+        self._begin_stop()
+
+    def _begin_stop(self):
         self.system_message("Stopping launcher (saving and shutting down server)…")
         self._stop_requested = True
         self._refresh_status()
@@ -757,20 +763,42 @@ class MainWindow(QMainWindow):
         self._refresh_status()
         self._refresh_overview()
 
+    def _confirm_stop_and_close(self):
+        """Ask whether closing the window may stop the running server."""
+        if not self.confirm_close or QGuiApplication.platformName() in HEADLESS_PLATFORMS:
+            return True
+        box = QMessageBox(QMessageBox.Icon.Question, "AstroLauncher", CLOSE_PROMPT,
+                          QMessageBox.StandardButton.NoButton, self)
+        stop_button = box.addButton("Stop and close", QMessageBox.ButtonRole.AcceptRole)
+        cancel_button = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_button)
+        box.setEscapeButton(cancel_button)
+        box.exec()
+        return box.clickedButton() is stop_button
+
     def closeEvent(self, event):
         if not self._closing:
+            # A stop already under way needs no second prompt; the close just waits for it.
+            if self.proc is not None and not self._stop_requested \
+                    and not self._confirm_stop_and_close():
+                event.ignore()
+                return
             self._closing = True
             self.restart_pending = False
-            for timer in (self.restart_timer, self.kill_timer, self.signal_timer,
-                          self.poll_timer, self.stats_timer):
+            for timer in (self.restart_timer, self.poll_timer, self.stats_timer):
                 timer.stop()
             self._stop_polling()
             if self.save_watcher is not None:
                 self.save_watcher.stop()
             self.world_page.stop()
             self._update_world_controls()
-            if self.proc is not None:
-                self.proc.kill()
+            if self.proc is None:
+                self.kill_timer.stop()
+                self.signal_timer.stop()
+            elif not self._stop_requested:
+                # Stop gracefully so the server saves; the stop/signal/kill timers it arms
+                # keep this from waiting forever, and on_finished completes the close.
+                self._begin_stop()
         if self.proc is not None:
             # Finish closing from the process callback, without waiting on Qt's thread.
             event.ignore()

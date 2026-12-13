@@ -253,6 +253,8 @@ class BackfillTests(unittest.TestCase):
         data = path.read_bytes()
         if data == b"corrupt":
             raise ValueError("bad fixture")
+        if data == b"malformed":
+            return {}, [{"unexpected": 1}], 0, None
         spec = ARRIVAL if data == b"arrive" else SETTLED
         inventory, classified = rows(*spec)
         return {"actor_count": len(inventory), "tether_count": 1}, inventory, 0, estimate_attachment(
@@ -307,11 +309,12 @@ class BackfillTests(unittest.TestCase):
     def test_corrupt_files_are_skipped_and_the_rest_are_imported(self):
         self.put(self.saves, "2026.12.13-12.00.00", b"live")
         self.put(self.backup, "2026.12.13-10.00.00", b"corrupt")
+        self.put(self.backup, "2026.12.13-09.30.00", b"malformed")
         self.put(self.backup, "2026.12.13-09.00.00", b"settled")
         self.run_backfill("Crew$2026.12.13-12.00.00.savegame")
-        self.assertEqual(len(self.parsed), 2)
+        self.assertEqual(len(self.parsed), 3)
         self.assertEqual([value for _, value in WorldHistory(self.root).series("loose_total")], [1])
-        self.assertEqual(self.drain()[-2:], [(2, 2), None])
+        self.assertEqual(self.drain()[-2:], [(3, 3), None])
 
     def test_batch_is_limited_and_skipped_when_history_is_already_deep(self):
         self.put(self.saves, "2026.12.13-12.00.00", b"live")
