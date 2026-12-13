@@ -1,4 +1,4 @@
-"""Windows QProcess child that relays CTRL_BREAK to a console process group.
+"""Windows QProcess child that forwards stdin commands and relays CTRL_BREAK.
 
 QProcess captures this child's pipes. A private console lets it signal only
 the launcher's group, and a job keeps the launcher tied to the QProcess lifetime.
@@ -72,18 +72,28 @@ def run(command):
     user.ShowWindow(kernel.GetConsoleWindow(), 0)  # SW_HIDE
     job, limits = _make_job(kernel)
     child = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,
+        command, stdin=subprocess.PIPE, stdout=sys.stdout, stderr=sys.stderr,
+        bufsize=0,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
     )
 
-    def relay_stop():
+    def relay_input():
         try:
-            if os.read(sys.stdin.fileno(), 1) and child.poll() is None:
-                os.kill(child.pid, signal.CTRL_BREAK_EVENT)
+            with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
+                for command_line in commands:
+                    if child.poll() is not None:
+                        break
+                    if command_line == b"q\n":
+                        os.kill(child.pid, signal.CTRL_BREAK_EVENT)
+                    else:
+                        child.stdin.write(command_line)
         except OSError as exc:
-            print(f"[GUI] Could not send CTRL_BREAK: {exc}", file=sys.stderr, flush=True)
+            if child.poll() is None:
+                print(f"[GUI] Could not relay launcher input: {exc}", file=sys.stderr, flush=True)
+        finally:
+            child.stdin.close()
 
-    threading.Thread(target=relay_stop, daemon=True).start()
+    threading.Thread(target=relay_input, daemon=True).start()
     code = child.wait()
     # A normal launcher exit can intentionally leave a detached updater running.
     # The handle retains kill-on-close if QProcess kills this relay before then.

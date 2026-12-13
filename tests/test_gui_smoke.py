@@ -1,4 +1,4 @@
-"""Exercise the offscreen sidebar against the fake launcher's loopback API."""
+"""Exercise the offscreen sidebar against the fake launcher."""
 
 import os
 import socket
@@ -20,6 +20,53 @@ from astro_gui.procstats import psutil
 
 
 FAKE_LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "fake_launcher.py"
+
+
+class TestGuiSaveControl(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def wait_for(self, predicate, description, timeout=8):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            if time.monotonic() >= deadline:
+                self.fail(f"Timed out waiting for {description}")
+            QTest.qWait(20)
+
+    def test_stdin_save_round_trip(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        save_dir = root / "Astro" / "Saved" / "SaveGames"
+        (root / "Launcher.ini").write_text(
+            "[AstroLauncher]\nDisableWebServer=true\n", encoding="utf-8",
+        )
+        window = MainWindow(
+            str(root), launcher_script=str(FAKE_LAUNCHER),
+            launcher_args=("--no-api", "--save-dir", str(save_dir)),
+        )
+        self.addCleanup(window.close)
+        snapshots = []
+        window.world_snapshot_ready.connect(snapshots.append)
+        self.assertFalse(window.request_save())
+        window.start()
+        self.wait_for(lambda: window.status == "ready", "launcher startup")
+        self.assertTrue(window.request_save())
+        self.wait_for(lambda: "GUI save completed" in window.console.toPlainText(), "save completion")
+        self.wait_for(lambda: bool(snapshots), "stable save snapshot", timeout=4)
+        self.assertEqual(window.console.toPlainText().count("GUI requested a save"), 1)
+        self.assertEqual(len(snapshots), 1)
+        snapshot = snapshots[0]
+        self.assertIs(window.world_snapshot, snapshot)
+        self.assertEqual(list(save_dir.iterdir()), [save_dir / snapshot.file_name])
+        self.assertRegex(snapshot.file_name, r"^MY BASE\$\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.savegame$")
+        self.assertEqual(snapshot.warning_count, 0)
+        self.assertTrue(snapshot.summary["actor_table_complete"])
+        window.stop()
+        self.wait_for(lambda: window.proc is None, "graceful launcher stop")
+        self.assertIn("Launcher exited (code 0).", window.console.toPlainText())
+        self.assertFalse(window.request_save())
 
 
 class TestGuiSmoke(unittest.TestCase):

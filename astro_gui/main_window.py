@@ -5,6 +5,7 @@ import configparser
 import os
 import signal
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QTextCursor
@@ -20,6 +21,7 @@ from .theme import (
     GREEN, MUTED, STYLESHEET, ActionButton, Status, column, empty_players, heading, label,
     metric_card, panel, player_table, populate_players, row, rule,
 )
+from .world.watcher import SaveWatcher
 
 IS_WINDOWS = os.name == "nt"
 STOP_TIMEOUT_MS = 20000
@@ -61,6 +63,8 @@ def metric_number(value):
 
 class MainWindow(QMainWindow):
     snapshot_received = Signal(int, object)
+    world_snapshot_ready = Signal(object)
+    world_snapshot_error = Signal(str)
 
     def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None, *,
                  launcher_args=()):
@@ -82,6 +86,8 @@ class MainWindow(QMainWindow):
         self._web_disabled = False
         self._web_port = 5000
         self.snapshot = ServerSnapshot(False)
+        self.world_snapshot = None
+        self.save_watcher = None
         self._server_name = "Dedicated Server"
         self._process_stats = None
         self._sampler = ProcessTreeSampler()
@@ -446,13 +452,47 @@ class MainWindow(QMainWindow):
         else:
             program, args, workdir = launcher_command(os.path.abspath(path) if path else "", ini)
         cwd = path if os.path.isdir(path) else workdir
-        return program, args, cwd, ini
+        return program, [*args, "--stdin-control"], cwd, ini
 
     def _refresh_web_settings(self):
         if self.proc is None:
             _, _, cwd, ini = self._launcher_invocation()
             self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
+            self._watch_saves(cwd)
             self._refresh_overview()
+
+    def _watch_saves(self, cwd):
+        server_folder = Path(os.path.abspath(self.path_edit.text().strip() or cwd))
+        if self.save_watcher is not None:
+            if self.save_watcher.server_folder == server_folder:
+                return
+            self.save_watcher.stop()
+            self.save_watcher.deleteLater()
+        self.world_snapshot = None
+        self.save_watcher = SaveWatcher(server_folder, lambda: self.snapshot.save_name, parent=self)
+        self.save_watcher.snapshotReady.connect(self._receive_world_snapshot)
+        self.save_watcher.error.connect(self.world_snapshot_error)
+
+    @Slot(object)
+    def _receive_world_snapshot(self, snapshot):
+        self.world_snapshot = snapshot
+        self.world_snapshot_ready.emit(snapshot)
+
+    @Slot()
+    def request_refresh(self):
+        if self.save_watcher is not None:
+            self.save_watcher.request_refresh()
+
+    @Slot(result=bool)
+    def request_save(self):
+        """Queue a save command on the GUI-owned launcher process."""
+        command = b"save\n"
+        if (self.proc is None or self._stop_requested
+                or self.proc.state() != QProcess.ProcessState.Running
+                or self.proc.write(command) != len(command)):
+            return False
+        self.save_watcher.expect_new_save()
+        return True
 
     def start(self):
         if self.proc is not None:
@@ -460,6 +500,7 @@ class MainWindow(QMainWindow):
         self.restart_timer.stop()
         program, args, cwd, ini = self._launcher_invocation()
         self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
+        self._watch_saves(cwd)
 
         self._session += 1
         self._stop_requested = False
@@ -541,7 +582,7 @@ class MainWindow(QMainWindow):
 
     def _send_stop_signal(self):
         if IS_WINDOWS:
-            self.proc.write(b"q")
+            self.proc.write(b"q\n")
             return
         pid = int(self.proc.processId())
         try:
@@ -612,6 +653,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         self.restart_pending = False
         self.restart_timer.stop()
+        if self.save_watcher is not None:
+            self.save_watcher.stop()
+            self.save_watcher.deleteLater()
+            self.save_watcher = None
         if self.proc is not None:
             self.proc.kill()
             self.proc.waitForFinished(3000)

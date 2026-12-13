@@ -259,6 +259,12 @@ or just run the BuildEXE.py which automatically cleans up afterwards
 python BuildEXE.py
 ```
 
+When freezing the desktop GUI on Windows, bundle the actor catalog beside its parser module.
+
+```sh
+pyinstaller AstroLauncherGUI.py -F --add-data "astro_gui/world/actor_names.json;astro_gui/world"
+```
+
 1. Move the executable (in the new `dist` folder) to the directory of your choice. (If you want you can now delete the `dist` and `build` folders, as well as the `.spec` file)
 2. Run AstroLauncher.exe
 

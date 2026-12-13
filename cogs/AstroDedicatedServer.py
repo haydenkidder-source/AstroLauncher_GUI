@@ -219,12 +219,17 @@ class AstroDedicatedServer():
             return False
         self.setStatus("saving")
         self.busy = "Saving"
-        AstroLogging.logPrint("Saving the current game...")
-        self.AstroRCON.DSSaveGame(name)
-        time.sleep(0.5)
-        if not shutdown:
-            self.getSaves()
-        self.busy = False
+        try:
+            AstroLogging.logPrint("Saving the current game...")
+            if not self.AstroRCON.DSSaveGame(name):
+                return False
+            time.sleep(0.5)
+            if not shutdown:
+                self.getSaves()
+            return True
+        finally:
+            if self.busy == "Saving":
+                self.busy = False
 
     def newSaveGame(self):
         if self.AstroRCON is None or not self.AstroRCON.connected:
@@ -468,7 +473,7 @@ class AstroDedicatedServer():
                 self.lastHeartbeat = datetime.datetime.now()
 
             # AstroLogging.logPrint("Server_loop section: 6", "debug")
-            if self.launcher.webServer is not None:
+            if self.launcher.webServer is not None and not self.busy:
                 self.setStatus("ready")
                 self.busy = "getSavesInLoop"
                 self.getSaves()

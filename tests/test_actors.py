@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from tools import astro_actors, astro_save
+from astro_gui.world import actors as astro_actors
+from astro_gui.world import astro_save
 
 
 ROOT = Path(__file__).resolve().parents[1]

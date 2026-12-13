@@ -1,15 +1,21 @@
 """Serve a local launcher API and emit console output for GUI development."""
 
 import argparse
+from datetime import datetime, timedelta
 import json
+from pathlib import Path
 import signal
+import struct
+import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-COLORS = {"INFO": 32, "WARNING": 33, "CHAT": 36}
+COLORS = {"DEBUG": 90, "INFO": 32, "WARNING": 33, "CHAT": 36}
 READY_AFTER = 3.0
+SAVE_NAME = "MY BASE"
 PLAYERS = (
     ("Nova", "Owner"), ("Orbit", "Admin"), ("Vela", "Whitelisted"), ("Kepler", "Pending"),
 )
@@ -25,6 +31,16 @@ def log(level, message):
     stamp = time.strftime("%H:%M:%S")
     print(f"\x1b[90m{stamp}\x1b[0m - \x1b[{COLORS[level]}m{level:<7}\x1b[0m {message}",
           flush=True)
+
+
+def synthetic_save():
+    """A wrapped GVAS with no properties, world actors, or players."""
+    payload = struct.pack("<4sII3Hi", b"GVAS", 1, 0, 4, 27, 0, 0)
+    payload += struct.pack("<ii10si5s", 0, 10, b"AstroSave\0", 5, b"None\0")
+    payload += struct.pack("<IBii", 1, 0, 0, 0)  # format, flag, empty level name, index
+    payload += struct.pack("<8i", *([0] * 8))  # empty world chunk, controllers, players
+    header = struct.pack("<8sII", bytes.fromhex("be40374aee0b74a3"), 1, len(payload))
+    return header + zlib.compress(payload)
 
 
 class Launcher:
@@ -63,7 +79,7 @@ class Launcher:
             },
             "stats": {
                 "serverName": "Demo Server", "ownerName": "Nova", "build": "1.2.x",
-                "saveGameName": "MY BASE", "playersInGame": sum(p["inGame"] for p in players),
+                "saveGameName": SAVE_NAME, "playersInGame": sum(p["inGame"] for p in players),
                 "playersKnownToGame": len(players), "maxInGamePlayers": 8, "averageFPS": 58,
                 "secondsInGame": 93784 + int(time.monotonic() - self.started_at),
             } if ready else None,
@@ -71,6 +87,42 @@ class Launcher:
             "forceUpdate": False, "viewers": 0, "instanceID": "fake-launcher",
             "admin": False, "logs": "",
         }
+
+    def read_stdin_commands(self, save_dir):
+        try:
+            with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
+                for line in commands:
+                    if line.strip() == b"save":
+                        self.request_save(save_dir)
+                    else:
+                        log("DEBUG", "Ignoring unknown stdin command")
+        except (OSError, ValueError):
+            log("DEBUG", "Launcher stdin is unavailable")
+
+    def request_save(self, save_dir):
+        log("INFO", "GUI requested a save")
+        if not self.ready:
+            log("INFO", "GUI save refused: RCON is disconnected")
+        elif self.stopping:
+            log("INFO", "GUI save refused: server is busy")
+        elif save_dir is None:
+            log("INFO", "GUI save refused: no save directory configured")
+        else:
+            try:
+                save_dir.mkdir(parents=True, exist_ok=True)
+                timestamp = datetime.now()
+                while True:
+                    save_file = save_dir / f"{SAVE_NAME}${timestamp:%Y.%m.%d-%H.%M.%S}.savegame"
+                    try:
+                        with save_file.open("xb") as stream:
+                            stream.write(synthetic_save())
+                        break
+                    except FileExistsError:
+                        timestamp += timedelta(seconds=1)
+            except OSError:
+                log("INFO", "GUI save refused: save command failed")
+            else:
+                log("INFO", "GUI save completed")
 
     def run(self):
         for delay, message in (
@@ -101,6 +153,9 @@ class Launcher:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=5000)
+    parser.add_argument("--no-api", action="store_true", help="Run without the loopback API")
+    parser.add_argument("--stdin-control", action="store_true")
+    parser.add_argument("--save-dir", type=Path)
     args = parser.parse_args()
     launcher = Launcher()
 
@@ -110,6 +165,13 @@ def main():
     signal.signal(signal.SIGINT, handle_stop)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, handle_stop)
+
+    if args.stdin_control:
+        threading.Thread(target=launcher.read_stdin_commands, args=(args.save_dir,),
+                         daemon=True).start()
+    if args.no_api:
+        launcher.run()
+        return
 
     class APIHandler(BaseHTTPRequestHandler):
         def do_GET(self):

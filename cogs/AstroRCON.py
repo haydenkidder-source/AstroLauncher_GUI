@@ -121,12 +121,11 @@ class AstroRCON():
                 #rawdata = AstroRCON.recvall(s.socket)
                 #parsedData = AstroRCON.parseData(rawdata)
                 # pprint(parsedData)
-                
                 time.sleep(1.1)
-                return  # parsedData
+                return True
         except:  # Exception as e:
             # print(e)
-            return None
+            return False
 
     def DSSetDenyUnlisted(self, state):
         try:

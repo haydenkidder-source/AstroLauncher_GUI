@@ -196,9 +196,12 @@ class AstroLauncher():
             except:
                 pass
 
-    def __init__(self, astroPath, launcherINI="Launcher.ini", disable_auto_update=None):
+    def __init__(self, astroPath, launcherINI="Launcher.ini", disable_auto_update=None,
+                 stdin_control=False):
         try:
             AstroLogging.setup_logging()
+            if stdin_control and sys.stdin is not None:
+                Thread(target=self.read_stdin_commands, daemon=True).start()
             self.launcherINI = launcherINI
             self.launcherConfig = self.LauncherConfig()
             self.launcherPath = os.getcwd()
@@ -346,6 +349,33 @@ class AstroLauncher():
             ermsg2 = ('INIT Error on line {}'.format(
                 sys.exc_info()[-1].tb_lineno), type(err).__name__, err)
             AstroLogging.logPrint(f"{ermsg2}", "critical", True)
+
+    def read_stdin_commands(self):
+        try:
+            with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
+                for line in commands:
+                    if line.strip() == b"save":
+                        self.request_gui_save()
+                    else:
+                        AstroLogging.logPrint("Ignoring unknown stdin command", "debug")
+        except (OSError, ValueError):
+            AstroLogging.logPrint("Launcher stdin is unavailable", "debug")
+
+    def request_gui_save(self):
+        AstroLogging.logPrint("GUI requested a save")
+        server = getattr(self, "DedicatedServer", None)
+        rcon = server.AstroRCON if server is not None else None
+        if rcon is None or not rcon.connected:
+            result = "GUI save refused: RCON is disconnected"
+        elif server.busy:
+            result = "GUI save refused: server is busy"
+        else:
+            try:
+                saved = server.saveGame()
+            except Exception:
+                saved = False
+            result = "GUI save completed" if saved else "GUI save refused: save command failed"
+        AstroLogging.logPrint(result)
 
     def save_reporting(self):
         if self.saveObserver:
@@ -983,6 +1013,8 @@ if __name__ == "__main__":
                             help="Disable autoupdate if running as exe", action='store_true')
         parser.add_argument("-i", "--ini", dest="launcherINI", default="Launcher.ini",
                             help="Set the location of the Launcher INI")
+        parser.add_argument("--stdin-control", action="store_true",
+                            help="Accept save commands from standard input")
 
         args = parser.parse_args()
         if args.daemon:
@@ -999,7 +1031,8 @@ if __name__ == "__main__":
                 print("Insufficient launch options!")
         else:
             AstroLauncher(
-                args.path, disable_auto_update=args.noautoupdate, launcherINI=args.launcherINI)
+                args.path, disable_auto_update=args.noautoupdate, launcherINI=args.launcherINI,
+                stdin_control=args.stdin_control)
     except KeyboardInterrupt:
         pass
     except Exception as err:
