@@ -1,5 +1,6 @@
 """Exercise the real World page offscreen with synthetic local saves."""
 
+from datetime import datetime, timedelta, timezone
 import gc
 import json
 import os
@@ -19,6 +20,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("PySide6 is not importable")
 
+from astro_gui.api_client import ServerSnapshot
 from astro_gui.main_window import MainWindow
 from astro_gui.world.history import WorldHistory
 
@@ -147,6 +149,17 @@ class WorldPageTests(unittest.TestCase):
             self.assertEqual(page.refresh_button.text(), "Saving...")
             self.wait_for(lambda: page.refresh_button.text() == "Refresh now", "save timeout")
             self.assertTrue(page.refresh_button.isEnabled())
+
+        now = datetime.now(timezone.utc)
+        active = now - timedelta(seconds=10)
+        window._receive_snapshot(window._session, ServerSnapshot(
+            True, launcher_status="ready", players_in_game=2, avg_fps=42, fetched_at=active,
+        ))
+        window._receive_snapshot(window._session, ServerSnapshot(
+            True, launcher_status="ready", players_in_game=0, avg_fps=3, fetched_at=now,
+        ))
+        self.wait_for(lambda: len(page.chart.series[2]) == 2, "API health samples on the chart")
+        self.assertEqual(page.chart.series[2], [(active.timestamp(), 42), (now.timestamp(), None)])
 
     def test_history_marks_and_alerts_survive_two_window_lifecycles(self):
         self.write_save(b"4")

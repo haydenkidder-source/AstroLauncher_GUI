@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -71,6 +72,22 @@ class WorldHistoryTests(unittest.TestCase):
         custom = WorldHistory(self.root, db_path=self.root / "custom" / "history.sqlite")
         self.assertTrue(custom.path.is_file())
         self.assertIsNone(custom.latest_snapshot())
+
+    def test_legacy_history_excludes_world_scenery_from_trends(self):
+        row_id = self.history.record_world_snapshot(world(NOW, 2))
+        loose = self.history.latest_snapshot()["loose_candidates"]
+        del loose["by_category"]
+        scenery = "Item_ModernPOI_Wrecked_DropshipDoor_C"
+        loose["total"] += 2
+        loose["by_class"][scenery] = 2
+        loose["unverified_nuggets_by_class"][scenery] = 1
+        with closing(sqlite3.connect(self.history.path)) as connection, connection:
+            connection.execute("UPDATE world_snapshots SET loose_candidates_json = ? WHERE id = ?",
+                               (json.dumps(loose), row_id))
+        restored = self.history.latest_snapshot()["loose_candidates"]
+        self.assertEqual(restored["by_category"], {"Resource nuggets": 2})
+        self.assertEqual(self.history.series("loose_candidates"), [(NOW, 2)])
+        self.assertEqual(self.history.series("nuggets"), [(NOW, 2)])
 
     def test_downsample_reachable_polls_at_least_ten_seconds_apart(self):
         start = NOW - 70

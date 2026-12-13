@@ -104,9 +104,14 @@ class SaveWatcherTests(unittest.TestCase):
         self.wait_for(lambda: len(self.snapshots) == 1)
         self.assertEqual(self.snapshots[0].file_name, preferred.name)
 
-        self.save_name = "missing"
+        watcher.request_refresh()
         self.wait_for(lambda: len(self.snapshots) == 2)
         self.assertEqual(self.snapshots[1].file_name, newest.name)
+
+        self.save_name = "missing"
+        later = self.create(watcher, "Later.savegame", b"newest fallback")
+        self.wait_for(lambda: len(self.snapshots) == 3)
+        self.assertEqual(self.snapshots[2].file_name, later.name)
 
     def test_corrupt_file_is_reported_once_then_changed_file_recovers(self):
         watcher = self.make_watcher(parse=self.parse)

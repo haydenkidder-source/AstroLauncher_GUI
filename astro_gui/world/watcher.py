@@ -83,7 +83,7 @@ def _scan_saves(directory, active, results):
         pass
     except OSError:
         error = "Could not scan the world save directory."
-    results.put((preferred or newest, paths, error))
+    results.put((newest, preferred, paths, error))
 
 
 def _run_tasks(tasks, stopping):
@@ -168,7 +168,7 @@ class SaveWatcher(QObject):
             self._tasks.put((_scan_saves, (self.directory, active, self._scan_results)))
             self._scan_pending = True
         try:
-            candidate, paths, scan_error = self._scan_results.get_nowait()
+            newest, preferred, paths, scan_error = self._scan_results.get_nowait()
             self._scan_pending = False
         except Empty:
             self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS if self._working else 15))
@@ -179,6 +179,7 @@ class SaveWatcher(QObject):
             return
         if scan_error is None:
             self._processed = {path: version for path, version in self._processed.items() if path in paths}
+        candidate = newest if self._force else preferred or newest
         if candidate != self._candidate:
             self._candidate = candidate
             self._stable_since = now

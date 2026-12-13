@@ -166,11 +166,12 @@ class WorldHistory:
             if (group == "mineral" and sep and name) or metric in ("loose_candidates", "nuggets"):
                 rows = connection.execute(
                     "SELECT ts, loose_candidates_json FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))
+                counts = ((ts, restore_loose_counts(json.loads(data))) for ts, data in rows)
                 if group == "mineral":
-                    return [(ts, json.loads(counts)["by_mineral"].get(name, 0)) for ts, counts in rows]
+                    return [(ts, loose["by_mineral"].get(name, 0)) for ts, loose in counts]
                 if metric == "nuggets":
-                    return [(ts, nugget_total(json.loads(counts))) for ts, counts in rows]
-                return [(ts, restore_loose_counts(json.loads(counts))["total"]) for ts, counts in rows]
+                    return [(ts, nugget_total(loose)) for ts, loose in counts]
+                return [(ts, loose["total"]) for ts, loose in counts]
         raise ValueError(f"Unknown history metric {metric!r}")
 
     def compare_lag_to_baseline(self):
