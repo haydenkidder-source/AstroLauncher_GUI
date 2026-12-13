@@ -261,7 +261,9 @@ class _Reader:
         body = self.sub(size)
         if not size:
             return obj
-        if obj["type"].endswith("Container") and size >= 4 and body.data[3] >= 128:
+        # The container header starts with a negative serial, unlike a tag.
+        if (obj["type"].endswith("Container") and size >= 4
+                and struct.unpack_from("<i", body.data)[0] < 0):
             try:
                 obj["container"] = body.containers(index, obj["type"] == "AstroEntityContainer")
             except ValueError:
@@ -280,6 +282,9 @@ class _Reader:
             tail = body.data[body.pos:]
             if tail:
                 obj["tail"] = tail
+                if len(tail) != 4 and obj["type"] not in (
+                        "VoxelVolumeComponent", "ResourceExtractorManager", "PlayControllerInstance_C"):
+                    body.warn(body.pos, "unexpected object tail")
         return obj
 
     def chunk(self, chunk):
@@ -294,7 +299,8 @@ class _Reader:
             except ValueError:
                 self.pos = start
                 raise
-        for _ in range(self.count(52)):
+        chunk["actor_count"] = self.count(52)
+        for _ in range(chunk["actor_count"]):
             index = self.integer()
             if not 0 <= index < len(objects):
                 raise ValueError("bad actor reference")
@@ -377,7 +383,10 @@ def load_save(path):
 
 def _values(tags):
     # Raw fallback bytes must never count as a truthy flag or a collection.
-    return {t["name"]: t["value"] for t in tags if not isinstance(t["value"], bytes)}
+    if not isinstance(tags, list):
+        return {}
+    return {t["name"]: t["value"] for t in tags if isinstance(t, dict)
+            and "name" in t and "value" in t and not isinstance(t["value"], bytes)}
 
 
 def _props(record):
@@ -388,17 +397,14 @@ def _records(obj):
     return obj.get("container", {}).get("records", ())
 
 
-def _research(objects):
+def _research(objects, entities):
     """Follow the research record's owner back to the world game state."""
     world_refs = {}
-    for obj in objects:
-        if obj["type"] != "AstroEntityContainer":
-            continue
-        for entity in _records(obj):
-            actor = _props(entity).get("ViewActor")
-            if (isinstance(actor, int) and 0 <= actor < len(objects)
-                    and objects[actor]["type"] == "Astro_Gates_GameState_Instance_C"):
-                world_refs[entity["ref"]] = entity["components"]
+    for entity in entities:
+        actor = _props(entity).get("ViewActor")
+        if (isinstance(actor, int) and 0 <= actor < len(objects)
+                and objects[actor]["type"] == "Astro_Gates_GameState_Instance_C"):
+            world_refs[entity["ref"]] = entity["components"]
     for obj in objects:
         if obj["type"] != "ResearchProgressionComponentContainer":
             continue
@@ -410,17 +416,31 @@ def _research(objects):
             points = props.get("CurrentPointBalance")
             if isinstance(points, (int, float)) and math.isfinite(points):
                 result["balance"] = points
-            total = props.get("TotalResearch")
-            if isinstance(total, list) and all(isinstance(t, dict) for t in total):
-                for name in ("Points", "Time"):
-                    value = _values(total).get(name)
-                    if isinstance(value, (int, float)) and math.isfinite(value):
-                        result[name.lower()] = value
+            total = _values(props.get("TotalResearch"))
+            for name in ("Points", "Time"):
+                value = total.get(name)
+                if isinstance(value, (int, float)) and math.isfinite(value):
+                    result[name.lower()] = value
             for name in ("UnlockedItemTypes", "KnownItemTypes"):
                 if isinstance(props.get(name), list):
                     result[name] = len(props[name])
             return result
     return {}
+
+
+def _gate_states(props, planet_names):
+    result = {}
+    rows = _values(props.get("ReplicationData")).get("PlanetaryGateObjectsStates")
+    if isinstance(rows, list):
+        for row in rows:
+            values = _values(row)
+            ref = values.get("Planet")
+            if isinstance(ref, int) and ref in planet_names:
+                result[planet_names[ref]] = {
+                    k: v for k, v in values.items() if type(v) in (int, bool)
+                    and k in ("bEngineActivated", "NumChambersActivated")
+                }
+    return result
 
 
 def _planet(position, centers):
@@ -491,12 +511,16 @@ def summarize(save):
         return result
     actors = world["actors"]
     objects = world["objects"]
+    result["actor_table_complete"] = len(actors) == world.get("actor_count")
     centers = {}
+    planet_names = {}
     for actor in actors:
         kind = objects[actor["object"]]["type"]
         if kind.startswith("T2_Planet_") and kind.endswith("_C"):
             if all(map(math.isfinite, actor["position"])):
-                centers[kind[len("T2_Planet_"):-2]] = actor["position"]
+                name = kind[len("T2_Planet_"):-2]
+                centers[name] = actor["position"]
+                planet_names[actor["object"]] = name
     locations = {}
     histogram = Counter()
     by_planet = {name: Counter() for name in centers}
@@ -513,19 +537,33 @@ def summarize(save):
         if kind.startswith(_BASE_TYPES):
             modules.append(dict(type=kind, position=position, planet=planet))
         if kind == "Astro_Gates_GameState_Instance_C":
-            result["creative_flags"] = {k: v for k, v in _props(obj).items()
+            props = _props(obj)
+            result["gates"] = _gate_states(props, planet_names)
+            result["creative_flags"] = {k: v for k, v in props.items()
                                         if k.startswith("bCreative") and type(v) is bool}
+            result["world_flags"] = {k: v for k, v in props.items() if type(v) is bool and
+                                     k in ("bIsIndividualDedicatedServerGame", "bIsMultiplayerEnabled",
+                                           "bAchievementProgressionDisabled", "StormsEnabled",
+                                           "StormsMissionBlocked", "IsInExpansionEnvironment")}
         elif kind == "AstroMissionsManager":
             result["missions"] = {k: len(v) for k, v in _props(obj).items()
                                   if k in ("ActiveMissions", "CompletedMissions")
                                   and isinstance(v, list)}
 
-    result.update(object_count=len(objects), actor_count=len(actors),
-                  entity_count=sum(len(_records(obj)) for obj in objects
-                                   if obj["type"] == "AstroEntityContainer"),
+    entities = [r for obj in objects if obj["type"] == "AstroEntityContainer"
+                for r in _records(obj)]
+    entity_types = {name: Counter() for name in by_planet}
+    for entity in entities:
+        ref = _props(entity).get("ViewActor")
+        if isinstance(ref, int) and ref in locations:
+            entity_types[locations[ref] or "unknown"][objects[ref]["type"]] += 1
+        else:
+            entity_types["unknown"]["unresolved"] += 1
+    result.update(object_count=len(objects), actor_count=len(actors), entity_count=len(entities),
+                  entity_types_by_planet={k: dict(v.most_common()) for k, v in entity_types.items()},
                   actor_types=dict(histogram.most_common()), planets=centers,
                   actor_types_by_planet={k: dict(v.most_common()) for k, v in by_planet.items()},
-                  base_modules=modules, research=_research(objects))
+                  base_modules=modules, research=_research(objects, entities))
     if "players" in save:
         result["player_chunks"] = len(save["players"])
         result["player_avatars"] = sum(
@@ -542,6 +580,8 @@ def _print_summary(info):
     if "actor_count" not in info:
         print("No world actor table decoded")
         return
+    if not info["actor_table_complete"]:
+        print("Incomplete actor table. Counts below are partial.")
     print("World format {}  {:,} objects  {:,} actors  {:,} entities  {} player chunks".format(
         info["format_version"], info["object_count"], info["actor_count"],
         info["entity_count"], info.get("player_chunks", "?")))
