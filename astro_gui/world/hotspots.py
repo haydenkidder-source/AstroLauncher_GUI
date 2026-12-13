@@ -15,7 +15,8 @@ _NEIGHBORS = tuple(product((-1, 0, 1), repeat=3))
 _CANDIDATE_CATEGORIES = frozenset({"resource_nugget", "debris"})
 _EXTRA_CANDIDATE_CLASSES = frozenset({
     "ExtenderBundle_C", "Filter_Bundle_C", "Power_Cell_Bundle_C", "TetherBundle_C",
-    "PackagedItem_T1_C", "ResourceCanister_Reusable_C",
+    "PackagedItem_T1_C", "PackagedItem_T2_C", "PackagedItem_T2_Debris_C",
+    "ResourceCanister_Reusable_C", "ExtraLargeResourceCanister_BP_C",
     "Dynamite_C", "Firework_Rocket_C",
     "Battery_C", "ConsumableJumpjet_BP_C", "FloodLight_BP_C", "Generator_Small_C",
     "Oxygen_Tank_Small_C", "Repackager_C", "Small_Wind_C", "Solar_Small_C", "WorkLight_C",
