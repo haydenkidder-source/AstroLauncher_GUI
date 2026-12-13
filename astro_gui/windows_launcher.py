@@ -182,7 +182,7 @@ def _relay_stdin(child):
     try:
         with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
             relay_commands(child, commands, stop_on_eof=True)
-    except (OSError, ValueError) as exc:  # no usable stdin to read GUI commands from
+    except (AttributeError, OSError, ValueError) as exc:  # no usable stdin (sys.stdin may be None)
         _log_relay_message(f"[GUI] Could not read launcher input: {exc}")
         with suppress(OSError, ValueError):
             child.stdin.close()

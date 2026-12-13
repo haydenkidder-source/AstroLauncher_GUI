@@ -89,6 +89,7 @@ jobs:
           "--- helper stdout"; Get-Content helper.out -ErrorAction SilentlyContinue
           "--- helper stderr"; Get-Content helper.err -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "helper exited $($p.ExitCode)" }
+          if ((Get-Content helper.err -Raw -ErrorAction SilentlyContinue) -match 'Traceback') { throw "helper printed a traceback" }
 
       - name: Smoke test - GUI window opens and stays up
         shell: pwsh

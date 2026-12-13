@@ -253,5 +253,16 @@ class TestHelperProcess(unittest.TestCase):
         self.assertIn(b"child got stop", result.stdout)
 
 
+class TestRelayWithoutStdin(unittest.TestCase):
+    """A windowed frozen exe started without a stdin handle has sys.stdin = None."""
+
+    def test_missing_stdin_does_not_raise(self):
+        child = SimpleNamespace(stdin=mock.Mock(), poll=lambda: None)
+        err = io.StringIO()
+        with mock.patch.object(sys, "stdin", None), redirect_stderr(err):
+            windows_launcher._relay_stdin(child)
+        child.stdin.close.assert_called()
+
+
 if __name__ == "__main__":
     unittest.main()
