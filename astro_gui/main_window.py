@@ -451,8 +451,17 @@ class MainWindow(QMainWindow):
         self._buffer = ""
         self._decoder.reset()
         self.proc = QProcess(self)
-        self.proc.setProgram(program)
-        self.proc.setArguments(args)
+        child_program, child_args = program, args
+        if IS_WINDOWS:
+            child_program = sys.executable
+            command = [program, *args]
+            if getattr(sys, "frozen", False):
+                child_args = ["--windows-launcher-child", *command]
+            else:
+                helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "windows_launcher.py")
+                child_args = ["-u", helper, *command]
+        self.proc.setProgram(child_program)
+        self.proc.setArguments(child_args)
         self.proc.setWorkingDirectory(cwd)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
@@ -460,8 +469,6 @@ class MainWindow(QMainWindow):
         env.insert("FORCE_COLOR", "1")
         self.proc.setProcessEnvironment(env)
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
-        if IS_WINDOWS:
-            self.proc.setCreateProcessArgumentsModifier(self._win_modifier)
         self.proc.started.connect(self._on_started)
         self.proc.readyReadStandardOutput.connect(self.on_output)
         self.proc.finished.connect(self.on_finished)
@@ -470,12 +477,6 @@ class MainWindow(QMainWindow):
         self._refresh_status()
         self._refresh_overview()
         self.proc.start()
-
-    @staticmethod
-    def _win_modifier(args):
-        CREATE_NEW_PROCESS_GROUP = 0x00000200
-        CREATE_NO_WINDOW = 0x08000000
-        args.flags |= CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 
     def _on_started(self):
         if self._stop_requested:
@@ -520,9 +521,12 @@ class MainWindow(QMainWindow):
         self.kill_timer.start(STOP_TIMEOUT_MS)
 
     def _send_stop_signal(self):
+        if IS_WINDOWS:
+            self.proc.write(b"q")
+            return
         pid = int(self.proc.processId())
         try:
-            os.kill(pid, signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGINT)
+            os.kill(pid, signal.SIGINT)
         except OSError:
             self.proc.terminate()
 

@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-from contextlib import ExitStack
 import csv
 from functools import lru_cache
 from itertools import combinations
@@ -142,14 +141,13 @@ def main(argv=None):
             parser.error("input and export paths must refer to different files")
         save = astro_save.load_save(args.file)
         items = actor_inventory(save)
-        with ExitStack() as stack:
-            if args.csv is not None:
-                stream = stack.enter_context(args.csv.open("w", encoding="utf-8", newline=""))
+        if args.csv is not None:
+            with args.csv.open("w", encoding="utf-8", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=_FIELDS)
                 writer.writeheader()
                 writer.writerows(items)
-            if args.json is not None:
-                stream = stack.enter_context(args.json.open("w", encoding="utf-8"))
+        if args.json is not None:
+            with args.json.open("w", encoding="utf-8") as stream:
                 json.dump(items, stream, indent=2, ensure_ascii=False, allow_nan=False)
                 stream.write("\n")
     except (ValueError, OSError) as exc:
@@ -163,8 +161,8 @@ def main(argv=None):
     elif summary["total"] != world.get("actor_count"):
         print("The world actor table is incomplete. Counts cover the decoded rows.")
     if summary["unpositioned"]:
-        reasons = Counter(_position_issue(actor.get("position")) for actor in world["actors"]
-                          if _position_issue(actor.get("position")) is not None)
+        reasons = Counter(_position_issue(actor.get("position"))
+                          for actor, item in zip(world["actors"], items) if item["x"] is None)
         print("XYZ unavailable (" + ", ".join("{:,} {}".format(count, reason)
                                                for reason, count in reasons.most_common()) + ").")
     if summary["positioned_without_planet"]:

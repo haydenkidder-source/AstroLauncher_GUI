@@ -28,4 +28,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32" and sys.argv[1:2] == ["--windows-launcher-child"]:
+        from astro_gui.windows_launcher import run
+
+        sys.exit(run(sys.argv[2:]))
     main()
