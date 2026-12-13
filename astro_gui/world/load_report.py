@@ -10,7 +10,7 @@ import time
 
 from .actors import _catalog
 from .hotspots import (ATTACHMENT_INFORMATION_AVAILABLE, DEFAULT_CELL_SIZE,
-                       find_hotspots, is_loose_candidate)
+                       find_hotspots, is_world_scenery, loose_candidate_group)
 from .snapshot import MAX_SAVE_BYTES, WorldSnapshot, parse_world
 
 
@@ -20,15 +20,17 @@ def _rank(counts):
 
 def snapshot_counts(snapshot):
     """Return the aggregate fields shared by reports and recorded snapshots."""
-    categories, classes, candidates, minerals, unverified = (Counter() for _ in range(5))
+    categories, classes, candidates, groups, minerals, unverified = (Counter() for _ in range(6))
     catalog = _catalog()
     for item in snapshot.inventory:
         kind, category = item["class"], item["category"]
         classes[kind] += 1
         categories[category] += 1
-        if is_loose_candidate(item):
+        group = loose_candidate_group(kind, category)
+        if group:
             candidates[kind] += 1
-        if category == "resource_nugget":
+            groups[group] += 1
+        if group and category == "resource_nugget":
             entry = catalog.get(kind)
             if entry and entry["confidence"] == "verified" and entry["category"] == category:
                 label = entry["label"]
@@ -43,10 +45,33 @@ def snapshot_counts(snapshot):
         "category_counts": dict(_rank(categories)), "class_counts": dict(_rank(classes)),
         "loose_candidates": {
             "total": sum(candidates.values()), "by_class": dict(_rank(candidates)),
+            "by_category": dict(_rank(groups)),
             "by_mineral": dict(_rank(minerals)), "unverified_nuggets_by_class": dict(_rank(unverified)),
             "attachment_information_available": ATTACHMENT_INFORMATION_AVAILABLE,
         },
     }
+
+
+def restore_loose_counts(loose):
+    """Restore groups and filter scenery in history rows written before Layout B."""
+    if "by_category" in loose:
+        return loose
+    catalog = _catalog()
+    groups = Counter()
+    candidates = {kind: count for kind, count in loose["by_class"].items()
+                  if not is_world_scenery(kind)}
+    unverified = {kind: count for kind, count in loose["unverified_nuggets_by_class"].items()
+                  if not is_world_scenery(kind)}
+    for kind, count in candidates.items():
+        category = "resource_nugget" if kind in unverified else catalog.get(kind, {}).get("category")
+        group = loose_candidate_group(kind, category)
+        groups[group or "Other candidates"] += count
+    return dict(loose, total=sum(candidates.values()), by_class=candidates,
+                by_category=dict(_rank(groups)), unverified_nuggets_by_class=unverified)
+
+
+def nugget_total(loose):
+    return sum(loose["by_mineral"].values()) + sum(loose["unverified_nuggets_by_class"].values())
 
 
 def _count_changes(current, previous):

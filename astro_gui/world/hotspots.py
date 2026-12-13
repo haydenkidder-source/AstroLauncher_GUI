@@ -10,17 +10,24 @@ _NEIGHBORS = tuple(product((-1, 0, 1), repeat=3))
 
 # actor_inventory supplies categories from actor_names.json, with a fallback for
 # unverified ResourceNugget classes. Bundles, canisters, packaged items,
-# explosives and portable gear share categories with fixtures and helpers, so
-# select those candidates by class. A candidate can still be stored or attached.
-_CANDIDATE_CATEGORIES = frozenset({"resource_nugget", "debris"})
-_EXTRA_CANDIDATE_CLASSES = frozenset({
-    "ExtenderBundle_C", "Filter_Bundle_C", "Power_Cell_Bundle_C", "TetherBundle_C",
-    "PackagedItem_T1_C", "PackagedItem_T2_C", "PackagedItem_T2_Debris_C",
-    "ResourceCanister_Reusable_C", "ExtraLargeResourceCanister_BP_C",
-    "Dynamite_C", "Firework_Rocket_C",
-    "Battery_C", "ConsumableJumpjet_BP_C", "FloodLight_BP_C", "Generator_Small_C",
-    "Oxygen_Tank_Small_C", "Repackager_C", "Small_Wind_C", "Solar_Small_C", "WorkLight_C",
-})
+# explosives and portable gear share inventory categories with fixtures and
+# helpers, so select them by class. World-generated POI scenery is excluded
+# even where the catalog calls it debris. Candidates may be stored or attached.
+_CANDIDATE_CATEGORIES = {"resource_nugget": "Resource nuggets", "debris": "Debris"}
+_CLASS_GROUPS = {
+    "Bundles": ("ExtenderBundle_C", "Filter_Bundle_C", "Power_Cell_Bundle_C", "TetherBundle_C"),
+    "Packaged items": ("PackagedItem_T1_C", "PackagedItem_T2_C", "PackagedItem_T2_Debris_C"),
+    "Canisters": ("ResourceCanister_Reusable_C", "ExtraLargeResourceCanister_BP_C"),
+    "Explosives": ("Dynamite_C", "Firework_Rocket_C"),
+    "Portable gear": (
+        "Battery_C", "ConsumableJumpjet_BP_C", "FloodLight_BP_C", "Generator_Small_C",
+        "Oxygen_Tank_Small_C", "Repackager_C", "Small_Wind_C", "Solar_Small_C", "WorkLight_C",
+    ),
+}
+_EXTRA_CANDIDATE_CLASSES = {kind: group for group, kinds in _CLASS_GROUPS.items() for kind in kinds}
+_SCENERY_PREFIXES = (
+    "modernpoi", "organicpoi", "tappablepoi", "item_modernpoi", "item_organicpoi", "item_tappablepoi",
+)
 
 # The current actor inventory has no verified attachment or storage state.
 ATTACHMENT_INFORMATION_AVAILABLE = False
@@ -28,8 +35,17 @@ ATTACHMENT_INFORMATION_AVAILABLE = False
 
 def is_loose_candidate(item):
     """Return whether the actor belongs to a tracked class or category."""
-    return (item["category"] in _CANDIDATE_CATEGORIES
-            or item["class"] in _EXTRA_CANDIDATE_CLASSES)
+    return loose_candidate_group(item["class"], item["category"]) is not None
+
+
+def is_world_scenery(kind):
+    return kind.casefold().startswith(_SCENERY_PREFIXES)
+
+
+def loose_candidate_group(kind, category):
+    if is_world_scenery(kind):
+        return None
+    return _CANDIDATE_CATEGORIES.get(category) or _EXTRA_CANDIDATE_CLASSES.get(kind)
 
 
 def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2):

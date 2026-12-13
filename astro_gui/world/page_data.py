@@ -1,0 +1,126 @@
+"""Background report, history, and alert settings work for the World page."""
+
+import json
+import os
+from pathlib import Path
+from queue import SimpleQueue
+import sqlite3
+from tempfile import NamedTemporaryFile
+from threading import Event, Thread
+import time
+
+from .history import WorldHistory
+from .load_report import build_report
+
+
+TREND_SECONDS = 24 * 60 * 60
+ALERT_FIELDS = ("loose_candidates", "nuggets")
+DEFAULT_ALERTS = dict(enabled=False, loose_candidates=None, nuggets=None)
+_STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError)
+
+
+def _read_settings(path):
+    settings = DEFAULT_ALERTS.copy()
+    try:
+        alerts = json.loads(path.read_text(encoding="utf-8")).get("world_alerts", {})
+        settings["enabled"] = alerts.get("enabled") is True
+        for key in ALERT_FIELDS:
+            value = alerts.get(key)
+            if type(value) is int and value >= 0:
+                settings[key] = value
+    except (OSError, ValueError, AttributeError):
+        pass
+    return settings
+
+
+def _write_settings(path, alerts):
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    settings["world_alerts"] = alerts
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(settings, stream, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def _read_trends(history):
+    since = time.time() - TREND_SECONDS
+    return (
+        tuple(history.series(metric, since) for metric in ("loose_candidates", "nuggets", "active_fps")),
+        history.lag_marks(since),
+    )
+
+
+class WorldPageData:
+    """Serialize work per folder and deliver plain Python results to the GUI."""
+
+    def __init__(self, folder):
+        self.results = SimpleQueue()
+        self._requests = SimpleQueue()
+        self._stopping = Event()
+        self._thread = Thread(target=self._run, args=(folder,), name="AstroWorldHistory")
+        self._thread.start()
+
+    def submit(self, action, value=None):
+        self._requests.put((action, value))
+
+    def stop(self):
+        # Finish writes already requested. The worker never references a Qt object.
+        self._stopping.set()
+        self.submit("stop")
+
+    def _run(self, folder):
+        settings_path = folder / "AstroLauncherGUI" / "settings.json"
+        history = None
+        report = previous = None
+        try:
+            history = WorldHistory(folder)
+            rows = history.recent_snapshots()
+            report = rows[0] if rows else None
+            previous = rows[1] if len(rows) > 1 else None
+            trends = _read_trends(history)
+        except _STORAGE_ERRORS:
+            history, trends = None, None
+        self.results.put(("initial", (report, previous, _read_settings(settings_path), trends)))
+        while True:
+            action, value = self._requests.get()
+            if action == "stop":
+                return
+            if action in ("health", "trends") and self._stopping.is_set():
+                continue
+            if action == "snapshot":
+                try:
+                    current = build_report(value, report)
+                except Exception:
+                    # Parser-shaped data may still fail at the reporting stage.
+                    self.results.put(("read_error", None))
+                    continue
+                self.results.put(("report", (current, report, value.parsed_at.timestamp())))
+                report = current
+            try:
+                if action == "settings":
+                    _write_settings(settings_path, value)
+                    self.results.put(("settings", value))
+                elif history is not None:
+                    if action == "snapshot":
+                        history.record_world_snapshot(value, counts=report)
+                    elif action == "health" and not history.record_health(value):
+                        continue
+                    elif action == "mark":
+                        history.mark_lag()
+                    self.results.put(("trends", _read_trends(history)))
+            except _STORAGE_ERRORS:
+                if action == "settings":
+                    self.results.put(("settings_error", None))
+                else:
+                    history = None
+                    self.results.put(("history_error", None))

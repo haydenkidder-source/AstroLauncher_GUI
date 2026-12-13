@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from .load_report import snapshot_counts
+from .load_report import nugget_total, restore_loose_counts, snapshot_counts
 
 
 HEALTH_RETENTION_SECONDS = 30 * 24 * 60 * 60
@@ -63,9 +63,10 @@ class WorldHistory:
             with connection:
                 yield connection
 
-    def record_world_snapshot(self, snapshot):
+    def record_world_snapshot(self, snapshot, *, counts=None):
         """Record aggregate counts at WorldSnapshot.parsed_at and return the row ID."""
-        counts = snapshot_counts(snapshot)
+        if counts is None:
+            counts = snapshot_counts(snapshot)
         payloads = [json.dumps(counts[key], ensure_ascii=False) for key in _COUNT_FIELDS]
         with self._connect() as connection:
             cursor = connection.execute(
@@ -105,27 +106,49 @@ class WorldHistory:
 
     def latest_snapshot(self):
         """Return the newest world snapshot as a dict with decoded counts, or None."""
+        return next(iter(self.recent_snapshots(1)), None)
+
+    def recent_snapshots(self, limit=2):
+        """Return the most recent aggregate world reads, newest first."""
         with self._connect() as connection:
-            row = connection.execute("SELECT * FROM world_snapshots ORDER BY ts DESC, id DESC LIMIT 1").fetchone()
-        if row is None:
-            return None
-        result = dict(row)
-        for field in _COUNT_FIELDS:
-            result[field] = json.loads(result.pop(field + "_json"))
+            rows = connection.execute(
+                "SELECT * FROM world_snapshots ORDER BY ts DESC, id DESC LIMIT ?", (limit,),
+            )
+            result = []
+            for row in rows:
+                counts = dict(row)
+                for field in _COUNT_FIELDS:
+                    counts[field] = json.loads(counts.pop(field + "_json"))
+                counts["loose_candidates"] = restore_loose_counts(counts["loose_candidates"])
+                result.append(counts)
         return result
+
+    def lag_marks(self, since):
+        """Return ordered timestamps for lag marks within the chart window."""
+        with self._connect() as connection:
+            return [row[0] for row in connection.execute(
+                "SELECT ts FROM lag_marks WHERE ts >= ? ORDER BY ts", (since,),
+            )]
 
     def series(self, metric, since=None):
         """Return ordered (ts, value) pairs at or after since (UTC seconds or datetime).
 
         Metrics include total_actors, tether_count, size_bytes, parse_seconds,
-        loose_candidates, category:<name>, class:<name>, mineral:<verified name>,
-        avg_fps, players_in_game, and players_known. Missing count keys give zero.
-        Health series show raw telemetry, including idle samples.
+        loose_candidates, nuggets, category:<name>, class:<name>,
+        mineral:<verified name>, avg_fps, active_fps, players_in_game, and
+        players_known. Missing count keys give zero. active_fps leaves gaps for
+        idle or unknown samples. avg_fps shows raw telemetry.
         """
         start = since.timestamp() if isinstance(since, datetime) else since
         if start is None:
             start = -math.inf
         with self._connect() as connection:
+            if metric == "active_fps":
+                return [tuple(row) for row in connection.execute(
+                    """SELECT ts, CASE WHEN players_in_game > 0 AND avg_fps > ? THEN avg_fps END
+                       FROM health_samples WHERE ts >= ? ORDER BY ts""",
+                    (IDLE_FPS, max(start, time.time() - HEALTH_RETENTION_SECONDS)),
+                )]
             if metric in _HEALTH_METRICS:
                 start = max(start, time.time() - HEALTH_RETENTION_SECONDS)
                 return [tuple(row) for row in connection.execute(
@@ -140,12 +163,14 @@ class WorldHistory:
                 rows = connection.execute(
                     f"SELECT ts, {column} FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))
                 return [(ts, json.loads(counts).get(name, 0)) for ts, counts in rows]
-            if (group == "mineral" and sep and name) or metric == "loose_candidates":
+            if (group == "mineral" and sep and name) or metric in ("loose_candidates", "nuggets"):
                 rows = connection.execute(
                     "SELECT ts, loose_candidates_json FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))
                 if group == "mineral":
                     return [(ts, json.loads(counts)["by_mineral"].get(name, 0)) for ts, counts in rows]
-                return [(ts, json.loads(counts)["total"]) for ts, counts in rows]
+                if metric == "nuggets":
+                    return [(ts, nugget_total(json.loads(counts))) for ts, counts in rows]
+                return [(ts, restore_loose_counts(json.loads(counts))["total"]) for ts, counts in rows]
         raise ValueError(f"Unknown history metric {metric!r}")
 
     def compare_lag_to_baseline(self):
