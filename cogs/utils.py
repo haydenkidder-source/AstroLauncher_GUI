@@ -7,7 +7,7 @@ import ssl
 
 # pylint: disable=no-member
 
-ALVERSION = "v1.9.0"
+ALVERSION = "v1.9.1"
 
 
 class AstroRequests():

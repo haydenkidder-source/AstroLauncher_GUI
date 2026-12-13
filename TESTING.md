@@ -12,7 +12,7 @@
 3. Right-click the zip -> Extract All into a folder that is **not** inside the server folder (for example `C:\AstroLauncherGUI`). Keep `AstroLauncherGUI.exe` and `AstroLauncher.exe` together.
 4. Double-click `AstroLauncherGUI.exe`. Windows may say "Windows protected your PC" (the file is not code-signed): More info -> Run anyway. Antivirus programs sometimes flag programs built with PyInstaller; add an exception for the folder if it does.
 
-**B. From source (needs Python 3.11-3.13, 64-bit).** The `master` branch is the v1.9.0 release (the version is in `cogs/utils.py`):
+**B. From source (needs Python 3.11-3.13, 64-bit).** The `master` branch is the v1.9.1 release (the version is in `cogs/utils.py`):
 
 ```
 git clone https://github.com/haydenkidder-source/AstroLauncher_GUI.git

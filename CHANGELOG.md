@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.9.1 - Windows EXE and Windows fixes
+
+Added
+- Windows EXE package built by GitHub Actions (`Build Windows EXE` workflow): `AstroLauncherGUI.exe` plus
+  `AstroLauncher.exe` in one folder, no Python needed. Download the `AstroLauncherGUI-windows` artifact from the run.
+  The workflow smoke-tests the built programs on Windows (launcher starts, GUI opens, GUI starts the launcher).
+
+Fixed
+- World page: "Saving..." after **Refresh now** could stay on screen on Windows. Windows can stamp a save file a few
+  milliseconds older than the clock reading taken just before it, so a fast save looked older than the request. A
+  small tolerance now accepts it. The CI test for this is repeated six times on every run.
+- The packaged launcher never replaces itself with the upstream AstroLauncher.exe: the GUI starts it with `-U`, and
+  that setting is no longer lost when the launcher re-reads `Launcher.ini`.
+- Packaged launcher output is UTF-8 when the GUI reads it, so accented player names and chat are not garbled.
+- The Windows helper no longer throws when it starts without a standard-input handle (windowed EXE).
+
+Changed
+- `TESTING.md` explains how to download and run the EXE; `run_gui.bat` (from source) still works.
+
+Known gaps
+- The EXE is not code-signed, so Windows shows "Windows protected your PC" (More info -> Run anyway).
+- Not yet exercised against a live Astroneer server by the project owner; use the steps in `TESTING.md` and back up
+  `SaveGames` first.
+- Loose-item counts are estimates from save data; the lag threshold is still being learned.
+
 ## v1.9.0 - first GUI release (fork of AstroLauncher v1.8.5.1)
 
 Added
