@@ -23,6 +23,8 @@ except ImportError:
 from astro_gui.api_client import ServerSnapshot
 from astro_gui.main_window import MainWindow
 from astro_gui.world.history import WorldHistory
+from astro_gui.world.load_report import ESTIMATED_CAVEAT, FALLBACK_CAVEAT
+from astro_gui.world.snapshot import estimate_attachment
 
 
 FAKE_LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "fake_launcher.py"
@@ -39,6 +41,18 @@ def parse_fixture(path):
         for index in range(nuggets)
     ]
     return {"tether_count": nuggets * 2, "actor_count": nuggets}, inventory, 0
+
+
+def parse_estimated(path):
+    """Four loose zinc nuggets, a stored crate of them, and one unknown actor per payload digit."""
+    loose = int(path.read_bytes())
+    rows = [("ResourceNugget_Zinc_C", "resource_nugget", "loose")] * loose
+    rows += [("ResourceNugget_Zinc_C", "resource_nugget", "stored")] * 6 + [("Mystery_C", "other", "unknown")]
+    inventory = [{"class": kind, "category": category, "planet": "Sylva", "x": 12000 + index, "y": -8000, "z": 3600}
+                 for index, (kind, category, _) in enumerate(rows)]
+    classified = [{"state": state, "confidence": "medium"} for *_, state in rows]
+    return ({"tether_count": 1, "actor_count": len(rows)}, inventory, 0,
+            estimate_attachment(inventory, classified))
 
 
 class WorldPageTests(unittest.TestCase):
@@ -122,6 +136,47 @@ class WorldPageTests(unittest.TestCase):
         self.wait_for(lambda: page.tether_value.text() == "8", "recovery from a corrupt save")
         self.assertFalse(page.warning.isVisible())
         self.assertEqual(page.loose_table.item(0, 2).text(), "-1")
+
+    def test_estimated_counts_text_and_backfill_subtitle_keep_the_layout(self):
+        self.write_save(b"3")
+        window = self.open_window(parse=parse_estimated)
+        page = window.world_page
+        page.refresh_button.click()
+        self.wait_for(lambda: page.report is not None, "the estimated report")
+        self.assertEqual(page.caveat.text(), ESTIMATED_CAVEAT)
+        self.assertEqual([page.legend_captions[name].text() for name in ("Loose candidates", "Nuggets", "Server FPS")],
+                         ["Loose (est.)", "Nuggets (est.)", "Server FPS"])
+        self.assertEqual(page.loose_table.item(0, 0).text(), "Resource nuggets")
+        self.assertEqual(page.loose_table.item(0, 1).text(), "3")  # stored nuggets are excluded
+        self.assertEqual(page.mineral_table.item(0, 1).text(), "3")
+        self.assertEqual(page.hotspot_table.item(0, 2).text(), "3")  # hotspots use loose actors only
+        self.assertEqual(page.report["unknown_state_count"], 1)
+        self.wait_for(lambda: page.chart.series[0] and page.chart.series[0][-1][1] == 3, "estimated trend")
+        self.assertEqual(page.chart.series[1][-1][1], 3)
+        self.assertEqual(page.loose_table.columnCount(), 3)
+        self.assertEqual(page.mineral_table.columnCount(), 3)
+
+        page.set_backfill(3, 12)
+        self.assertEqual(page.subtitle.text(), "Backfilling history (3/12)...")
+        self.assertIn("Last save read", page.subtitle.toolTip())
+        page.set_backfill(0, 0)
+        self.assertRegex(page.subtitle.text(), r"^Last save read ")
+
+        self.write_save(b"1", "Later.savegame")
+        self.wait_for(lambda: page.loose_table.item(0, 1).text() == "1", "the next estimated report")
+        self.assertEqual(page.loose_table.item(0, 2).text(), "-2")
+
+    def test_fallback_without_an_estimate_shows_the_candidate_text(self):
+        self.write_save(b"2")
+        window = self.open_window()
+        page = window.world_page
+        page.refresh_button.click()
+        self.wait_for(lambda: page.report is not None, "the candidate report")
+        self.assertEqual(page.caveat.text(), FALLBACK_CAVEAT)
+        self.assertEqual(page.legend_captions["Loose candidates"].text(), "Loose candidates")
+        self.assertEqual(page.legend_captions["Nuggets"].text(), "Nuggets")
+        self.assertEqual(page.loose_table.item(0, 1).text(), "2")
+        self.assertEqual(page.subtitle.toolTip(), "")
 
     def test_refresh_sends_stdin_save_and_clears_when_new_save_arrives(self):
         (self.root / "Launcher.ini").write_text(

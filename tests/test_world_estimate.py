@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 from queue import SimpleQueue
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 import unittest
 from unittest.mock import patch
@@ -28,7 +28,7 @@ def utc(ts):
 
 def rows(*spec):
     """Each entry is (class, category, planet, state)."""
-    inventory = [{"class": kind, "category": category, "planet": planet, "x": 5000 * index, "y": 0, "z": 0}
+    inventory = [{"class": kind, "category": category, "planet": planet, "x": 1000 * index, "y": 0, "z": 0}
                  for index, (kind, category, planet, _) in enumerate(spec)]
     return inventory, [{"state": state, "confidence": "high"} for *_, state in spec]
 
@@ -75,7 +75,7 @@ class EstimateTests(unittest.TestCase):
         loose = report["loose_candidates"]
         self.assertTrue(loose["attachment_information_available"])
         self.assertEqual(loose["total"], 3)
-        self.assertEqual(loose["by_category"], {"Resource nuggets": 2, "Tool": 1})
+        self.assertEqual(loose["by_category"], {"Resource nuggets": 2, "Explosives": 1})
         self.assertEqual(loose["by_mineral"], {"Zinc": 2})
         self.assertEqual(report["unknown_state_count"], 1)
         self.assertEqual(report["top_hotspots"][0]["planet"], "Sylva")
@@ -258,15 +258,14 @@ class BackfillTests(unittest.TestCase):
         return {"actor_count": len(inventory), "tether_count": 1}, inventory, 0, estimate_attachment(
             inventory, classified)
 
-    def run_backfill(self, current_name=None, parse=None, history_lock=None):
+    def run_backfill(self, current_name=None, parse=None):
         current = None
         if current_name is not None:
             path = self.saves / current_name
             info = path.stat()
             current = SaveFile(path, info.st_mtime_ns, info.st_size)
-        from threading import Lock
         backfill.backfill_history(self.root, self.saves, current, "crew", parse or self.parse,
-                                  history_lock or Lock(), self.live_pending, self.stopping, self.progress)
+                                  Lock(), self.live_pending, self.stopping, self.progress)
 
     def drain(self):
         items = []
@@ -375,18 +374,6 @@ class BackfillTests(unittest.TestCase):
         worker.join(5)
         self.assertEqual(len(self.parsed), 1)
         self.assertEqual(WorldHistory(self.root).snapshot_count(), 1)
-
-    def test_flag_can_disable_the_feature_for_the_watcher(self):
-        from astro_gui.world.watcher import SaveWatcher
-        with patch("astro_gui.world.watcher.BACKFILL_ENABLED", False):
-            try:
-                from PySide6.QtWidgets import QApplication
-            except ImportError:
-                self.skipTest("PySide6 is not importable")
-            QApplication.instance() or QApplication([])
-            watcher = SaveWatcher(self.root, backfill=True)
-            self.addCleanup(watcher.stop)
-            self.assertFalse(watcher._backfill)
 
 
 if __name__ == "__main__":

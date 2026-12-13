@@ -31,6 +31,10 @@ class WebServer(tornado.web.Application):
         curDir = self.launcher.launcherPath
         if self.launcher.isExecutable:
             curDir = sys._MEIPASS
+        elif not ntpath.isdir(ntpath.join(curDir, "assets")):
+            # running from source with the server folder as working directory:
+            # use the assets next to the launcher source instead
+            curDir = ntpath.dirname(ntpath.dirname(ntpath.abspath(__file__)))
         self.assetDir = ntpath.join(curDir, "assets")
 
         self.connections = {}
