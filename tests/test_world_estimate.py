@@ -12,6 +12,7 @@ from threading import Event, Lock, Thread
 import time
 import unittest
 from unittest.mock import patch
+from weakref import ref
 
 from astro_gui.world import backfill, load_report, snapshot as snapshot_module
 from astro_gui.world.history import WorldHistory
@@ -328,6 +329,51 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(len(self.parsed), 3)
         self.assertEqual([value for _, value in WorldHistory(self.root).series("loose_total")], [1])
         self.assertEqual(self.drain()[-2:], [(3, 3), None])
+
+    def test_oversized_and_previously_failed_versions_do_not_use_batch_slots(self):
+        current = self.put(self.saves, "2026.12.13-12.00.00", b"live")
+        self.put(self.backup, "2026.12.13-11.00.00", b"oversized data")
+        corrupt = self.put(self.backup, "2026.12.13-10.00.00", b"corrupt")
+        malformed = self.put(self.backup, "2026.12.13-09.30.00", b"malformed")
+        older = self.put(self.backup, "2026.12.13-09.00.00", b"settled")
+
+        with patch.multiple(backfill, BACKFILL_LIMIT=2, MAX_SAVE_BYTES=9):
+            self.run_backfill(current.name)
+            self.assertEqual(self.parsed, [corrupt.name, malformed.name])
+            self.parsed.clear()
+
+            self.run_backfill(current.name)
+            self.assertEqual(self.parsed, [older.name])
+            self.parsed.clear()
+
+            corrupt.write_bytes(b"settled")
+            os.utime(corrupt, (1700000001, 1700000001))
+            self.run_backfill(current.name)
+            self.assertEqual(self.parsed, [corrupt.name])
+
+        self.assertEqual(WorldHistory(self.root).snapshot_count(), 2)
+
+    def test_previous_inventory_is_released_before_the_next_decode(self):
+        class Inventory(list):
+            pass
+
+        current = self.put(self.saves, "2026.12.13-12.00.00", b"live")
+        self.put(self.backup, "2026.12.12-11.00.00")
+        self.put(self.backup, "2026.12.12-10.00.00")
+        inventories = []
+        alive_at_decode = []
+
+        def parse(path):
+            alive_at_decode.append(any(previous() is not None for previous in inventories))
+            summary, rows, warnings, estimate = self.parse(path)
+            inventory = Inventory(rows)
+            inventories.append(ref(inventory))
+            return summary, inventory, warnings, estimate
+
+        self.run_backfill(current.name, parse=parse)
+
+        self.assertEqual(alive_at_decode, [False, False])
+        self.assertEqual(WorldHistory(self.root).snapshot_count(), 2)
 
     def test_batch_is_limited_and_skipped_when_history_is_already_deep(self):
         self.put(self.saves, "2026.12.13-12.00.00", b"live")

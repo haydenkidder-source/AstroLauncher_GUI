@@ -19,6 +19,7 @@ if not exist "%VENV_PY%" (
 fc /b requirements-gui.txt "%STAMP%" >nul 2>&1
 if errorlevel 1 (
     echo Installing dependencies, this can take a few minutes...
+    "%VENV_PY%" -m ensurepip --upgrade >nul 2>&1
     "%VENV_PY%" -m pip install --upgrade pip
     "%VENV_PY%" -m pip install -r requirements-gui.txt
     if errorlevel 1 (

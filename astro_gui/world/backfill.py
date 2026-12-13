@@ -15,6 +15,7 @@ BACKFILL_MIN_SNAPSHOTS = 12
 BACKFILL_LIMIT = 100
 PAUSE_SECONDS = 0.25
 _BACKFILL_LOCK = Lock()
+_FAILED_VERSIONS = {}  # By history path, protected by _BACKFILL_LOCK.
 
 
 def save_family(name):
@@ -30,10 +31,10 @@ def _family_snapshot_count(history, family):
         ) if save_family(name) == family)
 
 
-def _candidates(directory, current, family, recorded, stopping):
+def _candidates(directory, current, family, excluded, stopping):
     backup = directory.parent / "Backup" / "SaveGames"
     cutoff = (current.saved_at(), current.mtime_ns) if current else (datetime.now(timezone.utc), 0)
-    seen = set(recorded)
+    seen = set(excluded)
     if current is not None:
         seen.add(current.version)
     files = []
@@ -42,7 +43,9 @@ def _candidates(directory, current, family, recorded, stopping):
             for source in scan_save_files(folder):
                 if stopping.is_set():
                     return []
-                if source.version in seen or save_family(source.path.name) != family:
+                if source.size_bytes > MAX_SAVE_BYTES or source.version in seen:
+                    continue
+                if save_family(source.path.name) != family:
                     continue
                 saved_at = source.saved_at()
                 if (saved_at, source.mtime_ns) < cutoff:
@@ -101,7 +104,8 @@ def backfill_history(folder, directory, current, active, parse, read_lock, live_
         history = WorldHistory(folder)
         if _family_snapshot_count(history, family) >= BACKFILL_MIN_SNAPSHOTS:
             return
-        files = _candidates(directory, current, family, history.recorded_sources(), stopping)
+        failed = _FAILED_VERSIONS.setdefault(history.path, set())
+        files = _candidates(directory, current, family, history.recorded_sources() | failed, stopping)
         if not files:
             return
         progress.put((0, len(files)))
@@ -110,8 +114,11 @@ def backfill_history(folder, directory, current, active, parse, read_lock, live_
                 return
             try:
                 snapshot = _read_when_idle(source, parse, read_lock, live_pending, stopping)
+            except OSError:
+                # A backup may be temporarily unreadable or removed during retention.
+                snapshot = None
             except Exception:
-                # Older files may be corrupt or removed during backup retention.
+                failed.add(source.version)
                 snapshot = None
             if stopping.is_set():
                 return
@@ -122,7 +129,9 @@ def backfill_history(folder, directory, current, active, parse, read_lock, live_
                     return
                 except Exception:
                     # An unusable parse result is skipped like a corrupt file.
-                    pass
+                    failed.add(source.version)
+                finally:
+                    snapshot = None
             progress.put((index, len(files)))
             stopping.wait(PAUSE_SECONDS)
     except (OSError, sqlite3.Error):
