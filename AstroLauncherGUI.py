@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication
 
 from astro_gui.launcher import ansi_to_html
@@ -20,7 +20,10 @@ def main():
 
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
-    win = MainWindow(args.path, args.ini, args.launcher_script)
+    server_path = args.path
+    if not server_path and not args.launcher_script:
+        server_path = str(QSettings("AstroLauncherGUI", "AstroLauncherGUI").value("server_path", "") or "")
+    win = MainWindow(server_path, args.ini, args.launcher_script)
     win.show()
     if args.autostart:
         QTimer.singleShot(200, win.start)

@@ -17,19 +17,39 @@ from .snapshot import MAX_SAVE_BYTES, SAVE_NAME, SaveFile, parse_world
 QUICK_POLL_MS = 250
 SAVE_REQUEST_TIMEOUT = 60
 BACKFILL_POLL_MS = 250
+# The game server can hold a save open while it writes. Wait for it instead of giving up.
+READ_ATTEMPTS = 4
+READ_RETRY_SECONDS = 2.0
 
 
-def _read_save(save_file, parse, results, read_lock=None, live_pending=None):
-    snapshot = error = None
+def _read_save(save_file, parse, results, read_lock=None, live_pending=None, stopping=None):
+    """Read one save and put (snapshot, error, retry) on results.
+
+    The game server can hold a save open while it writes, which raises OSError here.
+    That is retried a few times, without holding the read lock. If it persists, retry
+    is the save file, so the watcher reads that version again instead of skipping it.
+    """
+    snapshot = error = retry = None
     try:
         if save_file.size_bytes > MAX_SAVE_BYTES:
             error = f"{save_file.path.name} exceeds the 256 MiB save limit."
-        elif read_lock is None:
-            snapshot = save_file.read(parse)
-        else:
-            # Backfill waits for this lock, so one save is decoded at a time.
-            with read_lock:
-                snapshot = save_file.read(parse)
+        for attempt in range(READ_ATTEMPTS if error is None else 0):
+            try:
+                if read_lock is None:
+                    snapshot = save_file.read(parse)
+                else:
+                    # Backfill waits for this lock, so one save is decoded at a time.
+                    with read_lock:
+                        snapshot = save_file.read(parse)
+                break
+            except FileNotFoundError:
+                raise
+            except OSError:
+                if attempt + 1 == READ_ATTEMPTS:
+                    error = f"Could not read {save_file.path.name} (the file may be in use)."
+                    retry = save_file
+                elif (stopping or Event()).wait(READ_RETRY_SECONDS):
+                    break
     except FileNotFoundError:
         error = f"{save_file.path.name} disappeared while being read."
     except Exception as exc:
@@ -38,7 +58,7 @@ def _read_save(save_file, parse, results, read_lock=None, live_pending=None):
     finally:
         if live_pending is not None:
             live_pending.clear()
-    results.put((snapshot, error))
+    results.put((snapshot, error, retry))
 
 
 def _scan_saves(directory, active, results):
@@ -62,7 +82,9 @@ def _scan_saves(directory, active, results):
                 if newest is None or key > (newest.mtime_ns, newest.path.name):
                     newest = candidate
                 match = SAVE_NAME.fullmatch(entry.name)
-                if match and match[1].casefold() == active:
+                # Autosaves carry a timestamp. A manual or renamed save is just <name>.savegame.
+                family = (match[1] if match else entry.name[:-len(".savegame")]).casefold()
+                if active and family == active:
                     if preferred is None or key > (preferred.mtime_ns, preferred.path.name):
                         preferred = candidate
     except (FileNotFoundError, NotADirectoryError):
@@ -155,8 +177,10 @@ class SaveWatcher(QObject):
         snapshot = error = None
         if self._working:
             try:
-                snapshot, error = self._results.get_nowait()
+                snapshot, error, retry = self._results.get_nowait()
                 self._working = False
+                if retry is not None and self._processed.get(retry.path) == retry:
+                    del self._processed[retry.path]  # The read failed, so try this version again.
             except Empty:
                 pass
 
@@ -193,7 +217,7 @@ class SaveWatcher(QObject):
             self._working = True
             self._live_pending.set()
             self._tasks.put((_read_save, (candidate, self._parse, self._results,
-                                          self._read_lock, self._live_pending)))
+                                          self._read_lock, self._live_pending, self._stopping)))
         elif candidate is None and self._force:
             self._force = False
             if scan_error is None:

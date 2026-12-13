@@ -53,9 +53,9 @@ _SNAPSHOT_COLUMNS = {
 
 def _clamped_int(value):
     """Return an int64 for a required column. Non-finite or non-numeric input becomes zero."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return 0
     try:
+        if isinstance(value, float):
+            value = round(value) if math.isfinite(value) else 0
         return max(_INT64_MIN, min(_INT64_MAX, int(value)))
     except (TypeError, ValueError, OverflowError):
         return 0
@@ -117,30 +117,35 @@ class WorldHistory:
                 yield connection
 
     def record_world_snapshot(self, snapshot, *, counts=None, historical_at=None):
-        """Record aggregate counts, deduplicating imported files, and return the row ID."""
+        """Record aggregate counts and return the row ID.
+
+        A save already recorded with the same name and modification time (and size, for
+        live reads) is not recorded again. Its existing row ID is returned.
+        """
         if counts is None:
             counts = snapshot_counts(snapshot)
         payloads = [json.dumps(counts[key], ensure_ascii=False) for key in _COUNT_FIELDS]
         estimate = counts.get("attachment_counts")
         estimate_json = json.dumps(estimate, ensure_ascii=False) if estimate is not None else None
-        mtime_ns = snapshot.mtime_ns if snapshot.mtime_ns is not None else round(snapshot.mtime * 1e9)
         # Values come from parsers and the server API. SQLite integers are signed 64-bit.
-        mtime_ns = _clamped_int(mtime_ns)
+        mtime_ns = _clamped_int(snapshot.mtime_ns if snapshot.mtime_ns is not None else snapshot.mtime * 1e9)
         row_values = (_clamped_int(counts["size_bytes"]), _clamped_int(counts["total_actors"]))
         tether_count = _optional_int(counts["tether_count"])
         parse_seconds = _finite(counts["parse_seconds"], 0.0)
         backfilled = historical_at is not None
         timestamp = historical_at if backfilled else snapshot.parsed_at
         with self._connect() as connection:
-            if backfilled:
-                connection.execute("BEGIN IMMEDIATE")
-                stored = connection.execute(
-                    """SELECT id FROM world_snapshots
-                       WHERE save_file = ? COLLATE NOCASE AND save_mtime_ns = ?""",
-                    (counts["save_file"], mtime_ns),
-                ).fetchone()
-                if stored is not None:
-                    return stored["id"]
+            connection.execute("BEGIN IMMEDIATE")
+            # A refresh or reopen of an unchanged file must not add a row. Imported files are
+            # matched by name and modification time alone, live reads by size as well.
+            stored = connection.execute(
+                """SELECT id FROM world_snapshots
+                   WHERE save_file = ? COLLATE NOCASE AND save_mtime_ns = ?
+                     AND (? OR size_bytes = ?)""",
+                (counts["save_file"], mtime_ns, backfilled, row_values[0]),
+            ).fetchone()
+            if stored is not None:
+                return stored["id"]
             cursor = connection.execute(
                 """INSERT INTO world_snapshots
                    (ts, save_file, size_bytes, total_actors, category_counts_json,

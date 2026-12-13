@@ -1,7 +1,7 @@
 """Shared styling for the approved sidebar layout."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QPalette
+from PySide6.QtGui import QFont, QPainter, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
     QPushButton, QStyle, QStyleOptionButton, QStylePainter, QTableWidget,
@@ -66,6 +66,19 @@ QScrollBar:vertical { background: #0d1117; width: 10px; margin: 2px 0; }
 QScrollBar::handle:vertical { background: #3a444f; border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: #0d1117; height: 10px; margin: 0 2px; }
+QScrollBar::handle:horizontal { background: #3a444f; border-radius: 3px; min-width: 24px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+QCheckBox { color: #d0d7de; spacing: 6px; }
+QCheckBox:disabled { color: #777f8b; }
+QCheckBox::indicator {
+    width: 14px; height: 14px; background: #0d1117; border: 1px solid #3a444f;
+    border-radius: 3px;
+}
+QCheckBox::indicator:hover { border-color: #ff8a3d; }
+QCheckBox::indicator:checked { background: #ff8a3d; border-color: #ff8a3d; }
+QCheckBox::indicator:disabled { background: #161b22; border-color: #2b3139; }
 QSplitter::handle:vertical {
     image: none; background: #30363d; border-radius: 2px; margin: 3px 0;
 }
@@ -95,8 +108,36 @@ class ActionButton(QPushButton):
         painter.drawText(contents, Qt.AlignmentFlag.AlignCenter, text)
 
 
-def label(text, role=None):
-    widget = QLabel(text)
+class ElidedLabel(QLabel):
+    """A one-line label that shortens long text with an ellipsis instead of widening its window."""
+
+    MINIMUM_WIDTH = 24
+
+    def __init__(self, text=""):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setText(text)
+
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(text)
+        self.update()
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(min(hint.width(), self.MINIMUM_WIDTH))
+        return hint
+
+    def paintEvent(self, event):
+        rect = self.contentsRect()
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width())
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+        painter.drawText(rect, int(self.alignment()), text)
+
+
+def label(text, role=None, elide=False):
+    widget = ElidedLabel(text) if elide else QLabel(text)
     if role:
         widget.setProperty("role", role)
     return widget
@@ -182,6 +223,9 @@ def empty_players():
 
 def player_table(row_height):
     table = QTableWidget(0, 3)
+    # Take the room the page leaves; scroll rather than force the window taller.
+    table.setMinimumHeight(88)
+    table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     table.setHorizontalHeaderLabels(("Player", "Category", "Presence"))
     table.verticalHeader().hide()
     table.verticalHeader().setDefaultSectionSize(row_height)

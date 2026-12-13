@@ -9,7 +9,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 import time
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFileDialog, QFrame, QLineEdit, QMainWindow, QMessageBox,
@@ -27,8 +27,8 @@ from .world.watcher import SaveWatcher
 from .world_page import ALERT_COLOR, WorldPage
 
 IS_WINDOWS = os.name == "nt"
-STOP_SIGNAL_DELAY_MS = 6000  # fall back to a console signal if the stdin stop is ignored
-STOP_TIMEOUT_MS = 20000
+STOP_SIGNAL_DELAY_MS = 15000  # fall back to a console signal if the stdin stop is ignored
+STOP_TIMEOUT_MS = 45000
 MAX_LOG_BLOCKS = 5000
 HEADLESS_PLATFORMS = ("offscreen", "minimal")  # no user can answer the close prompt there
 CLOSE_PROMPT = ("The server is running. Closing the GUI will stop it, saving first. "
@@ -140,7 +140,7 @@ class MainWindow(QMainWindow):
         brand.setContentsMargins(8, 0, 0, 0)
         brand.setSpacing(4)
         brand.addWidget(label("AstroLauncher", "brand"))
-        self.rail_name = label("", "strong")
+        self.rail_name = label("", "strong", elide=True)
         self.rail_name.setTextFormat(Qt.TextFormat.PlainText)
         brand.addWidget(self.rail_name)
         rail_layout.addLayout(brand)
@@ -212,7 +212,7 @@ class MainWindow(QMainWindow):
 
         self.banner, banner_layout = panel()
         top = row(12)
-        self.server_name = label("", "section")
+        self.server_name = label("", "section", elide=True)
         self.server_name.setTextFormat(Qt.TextFormat.PlainText)
         self.overview_status = Status()
         self.status_label = self.overview_status.caption
@@ -225,7 +225,7 @@ class MainWindow(QMainWindow):
         self.start_btn, self.stop_btn, self.restart_btn = buttons
         top.addLayout(actions)
         banner_layout.addLayout(top)
-        self.description = label("", "muted")
+        self.description = label("", "muted", elide=True)
         self.description.setTextFormat(Qt.TextFormat.PlainText)
         banner_layout.addWidget(self.description)
         layout.addWidget(self.banner)
@@ -249,7 +249,7 @@ class MainWindow(QMainWindow):
         self.player_empty.setFixedHeight(180)
         self.player_layout.addWidget(self.players_table)
         self.player_layout.addWidget(self.player_empty)
-        layout.addWidget(player_panel)
+        layout.addWidget(player_panel, 1)
         layout.addStretch()
         return self.overview
 
@@ -292,7 +292,7 @@ class MainWindow(QMainWindow):
             "QLineEdit:disabled { color: #8b949e; }"
         )
         self.path_edit = QLineEdit(server_path)
-        self.path_edit.setPlaceholderText("Server folder (blank uses launcher folder)")
+        self.path_edit.setPlaceholderText("Server folder (the one containing AstroServer.exe)")
         self.path_edit.editingFinished.connect(self._refresh_web_settings)
         self.browse_btn = QPushButton("Browse…")
         self.browse_btn.clicked.connect(self.browse)
@@ -412,23 +412,9 @@ class MainWindow(QMainWindow):
         self.description.setText(self._overview_description + suffix)
 
     def _fit_player_table(self):
-        if not self._players:
-            return
-        overview_layout = self.overview.layout()
-        margins = self.player_layout.contentsMargins()
-        available = self.pages.height() - (
-            self.overview_title.sizeHint().height() + self.banner.sizeHint().height()
-            + self.metrics_row.sizeHint().height() + self.player_heading.sizeHint().height()
-            + margins.top() + margins.bottom() + self.player_layout.spacing()
-            + 3 * overview_layout.spacing() + 2
-        )
-        # Keep the approved row height and scroll when the list exceeds the workspace.
-        full_height = 32 + 56 * len(self._players)
-        self.players_table.setFixedHeight(min(full_height, max(88, available)))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_player_table()
+        # Never taller than the rows need; the layout gives it the rest of the page and
+        # the table scrolls. No height comes from the window, so the window can shrink again.
+        self.players_table.setMaximumHeight(32 + 56 * max(len(self._players), 1))
 
     def _refresh_metrics(self):
         snapshot = self.snapshot
@@ -488,6 +474,10 @@ class MainWindow(QMainWindow):
 
     def system_message(self, text):
         self.append_line(f"\x1b[90m[GUI] {text}\x1b[0m")
+
+    def _server_path_valid(self):
+        path = self.path_edit.text().strip()
+        return bool(path) and os.path.isfile(os.path.join(path, "AstroServer.exe"))
 
     def _launcher_invocation(self):
         path = self.path_edit.text().strip()
@@ -571,6 +561,16 @@ class MainWindow(QMainWindow):
         if self.proc is not None or self._closing:
             return
         self.restart_timer.stop()
+        if not self.launcher_script and not self._server_path_valid():
+            # without a valid folder the launcher would download a whole server into the wrong place
+            self.system_message(
+                "Set the server path (the folder that contains AstroServer.exe) "
+                "in Launch options, then press Start.")
+            return
+        if not self.launcher_script:
+            # remember the server folder for the next run
+            QSettings("AstroLauncherGUI", "AstroLauncherGUI").setValue(
+                "server_path", self.path_edit.text().strip())
         program, args, cwd, ini = self._launcher_invocation()
         self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
         self._watch_saves(cwd)

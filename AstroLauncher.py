@@ -502,8 +502,9 @@ class AstroLauncher():
             playfabRequestCommand = ["powershell", '-executionpolicy', 'bypass', '-command',
                                      'Invoke-WebRequest -uri https://5ea1.playfabapi.com/ -UseBasicParsing']
             with open(os.devnull, 'w') as tempf:
+                # stdin=DEVNULL: never inherit the GUI's control pipe (could hang or steal commands)
                 proc = subprocess.Popen(
-                    playfabRequestCommand, stdout=tempf, stderr=tempf)
+                    playfabRequestCommand, stdin=subprocess.DEVNULL, stdout=tempf, stderr=tempf)
                 proc.communicate()
         except Exception as err:
             ermsg3 = ('VerifyPlayfabCert Error on line {}'.format(
@@ -867,6 +868,10 @@ class AstroLauncher():
             lc = psutil.net_connections('inet')
             lc = [x for x in lc if x.type == (
                 socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) and x.laddr[1] == port]
+            if tcp:
+                # TIME_WAIT/CLOSE_WAIT leftovers (e.g. from the GUI's status polling)
+                # must not block a quick restart; only a listener means "in use"
+                lc = [x for x in lc if x.status == psutil.CONN_LISTEN]
             return len(lc) > 0
 
         serverPort = bool(is_port_in_use(sp, False))
@@ -928,6 +933,7 @@ class AstroLauncher():
                         f'netsh advfirewall firewall delete rule name=astroserver-win64-shipping.exe dir=in program="{serverExePath}"' +
                         f'& netsh advfirewall firewall add rule name=astroserver-win64-shipping.exe dir=in action=allow program="{serverExePath}"',
                         shell=True,
+                        stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL
                     )
@@ -938,6 +944,7 @@ class AstroLauncher():
                             f'netsh advfirewall firewall delete rule name=astrolauncher.exe dir=in program="{launcherEXEPath}"' +
                             f'& netsh advfirewall firewall add rule name=astrolauncher.exe dir=in action=allow program="{launcherEXEPath}"',
                             shell=True,
+                            stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL
                         )
@@ -947,6 +954,7 @@ class AstroLauncher():
                         f'netsh advfirewall firewall delete rule name=AstroLauncherWeb dir=in protocol=TCP localport={self.launcherConfig.WebServerPort}' +
                         f'& netsh advfirewall firewall add rule name=AstroLauncherWeb dir=in action=allow protocol=TCP localport={self.launcherConfig.WebServerPort}',
                         shell=True,
+                        stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL
                     )

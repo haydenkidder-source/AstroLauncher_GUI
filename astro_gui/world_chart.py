@@ -30,6 +30,16 @@ def _count_scale(value):
     return 4 * math.ceil(tick * magnitude)
 
 
+def _finite(value):
+    return isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _usable(entries):
+    """Drop samples with a non-finite timestamp and turn non-finite values into gaps."""
+    return [entry if entry[1] is None or _finite(entry[1]) else (entry[0], None)
+            for entry in entries if _finite(entry[0])]
+
+
 class TrendChart(QWidget):
     def __init__(self):
         super().__init__()
@@ -38,6 +48,8 @@ class TrendChart(QWidget):
         self.set_trends(([], [], []), [])
 
     def set_trends(self, series, marks):
+        series = tuple(_usable(entries) for entries in series)
+        marks = [ts for ts in marks if _finite(ts)]
         self.series = series
         self.marks = marks
         timestamps = sorted({ts for entries in series for ts, _ in entries} | set(marks))

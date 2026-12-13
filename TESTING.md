@@ -37,7 +37,7 @@ Windows may ask to allow Python through the firewall the first time. Allow it on
 Your data: the World history is kept in `D:\AstroneerServer\AstroLauncherGUI\history.sqlite`. Nothing is sent anywhere; alerts stay on this PC and are off by default.
 
 ## If the install fails
-If pip says `No matching distribution found for PySide6`, your Python is too new for it. Install Python 3.13 from python.org (keep "Add to PATH" ticked), delete the `.venv` folder, and run `run_gui.bat` again (it prefers 3.13/3.12/3.11 automatically). If an install is interrupted, just run `run_gui.bat` again; it repeats the install until it finishes.
+If pip says `No matching distribution found for PySide6-Essentials`, your Python is too new for it. Install Python 3.13 from python.org (keep "Add to PATH" ticked), delete the `.venv` folder, and run `run_gui.bat` again (it prefers 3.13/3.12/3.11 automatically). If an install is interrupted, just run `run_gui.bat` again; it repeats the install until it finishes.
 
 ## If something fails
 Copy the console text and the last lines of the window, plus what you clicked, and send them over. The launcher's own logs are in `D:\AstroneerServer\logs` (`server.log` and `debug.log`).
