@@ -16,6 +16,8 @@ SERIES = (
     ("Nuggets", "#ffad78"),
     ("Server FPS", GREEN),
 )
+# Legend captions once the counts come from the attachment estimate.
+ESTIMATED_CAPTIONS = ("Loose (est.)", "Nuggets (est.)")
 LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 CENTER = Qt.AlignmentFlag.AlignCenter

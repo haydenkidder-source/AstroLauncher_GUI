@@ -14,6 +14,7 @@ from .load_report import build_report
 
 
 TREND_SECONDS = 24 * 60 * 60
+TREND_MIN_POINTS = 30
 ALERT_FIELDS = ("loose_candidates", "nuggets")
 DEFAULT_ALERTS = dict(enabled=False, loose_candidates=None, nuggets=None)
 _STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError)
@@ -53,10 +54,15 @@ def _write_settings(path, alerts):
 
 
 def _read_trends(history):
-    since = time.time() - TREND_SECONDS
+    """Return chart series and lag marks. Estimated loose counts replace candidates when present."""
+    since = history.trend_start(time.time() - TREND_SECONDS, TREND_MIN_POINTS)
+    loose = [sample for sample in history.series("loose_total", since) if sample[1] is not None]
+    if loose:
+        nuggets = [sample for sample in history.series("loose_nuggets", since) if sample[1] is not None]
+    else:
+        loose, nuggets = history.series("loose_candidates", since), history.series("nuggets", since)
     return (
-        tuple(_chart_samples(history.series(metric, since))
-              for metric in ("loose_candidates", "nuggets", "active_fps")),
+        tuple(_chart_samples(samples) for samples in (loose, nuggets, history.series("active_fps", since))),
         history.lag_marks(since),
     )
 

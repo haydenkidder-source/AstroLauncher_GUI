@@ -49,6 +49,8 @@ class Launcher:
         self.activity = -1
         self.ready = False
         self.stopping = False
+        self.stop_reason = "signal"
+        self.ignore_stop_command = False
 
     def wait_for_stop(self, delay):
         deadline = time.monotonic() + delay
@@ -92,12 +94,23 @@ class Launcher:
         try:
             with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
                 for line in commands:
-                    if line.strip() == b"save":
+                    command = line.strip()
+                    if command == b"save":
                         self.request_save(save_dir)
+                    elif command == b"stop":
+                        self.request_stop()
                     else:
                         log("DEBUG", "Ignoring unknown stdin command")
         except (OSError, ValueError):
             log("DEBUG", "Launcher stdin is unavailable")
+
+    def request_stop(self):
+        log("INFO", "GUI requested a stop")
+        if self.ignore_stop_command:
+            log("DEBUG", "Ignoring the stop command (--ignore-stop-command)")
+        elif not self.stopping:
+            self.stop_reason = "GUI"
+            self.stopping = True
 
     def request_save(self, save_dir):
         log("INFO", "GUI requested a save")
@@ -145,7 +158,8 @@ class Launcher:
             self.activity = (self.activity + 1) % len(ACTIVITY)
             log(*ACTIVITY[self.activity])
 
-        log("INFO", "Kill Server: Saving MY BASE.")
+        log("INFO", f"Kill Server: Launcher shutting down via {self.stop_reason}")
+        log("INFO", "Saving MY BASE.")
         time.sleep(1)
         log("INFO", "Dedicated server process exited.")
 
@@ -156,11 +170,17 @@ def main():
     parser.add_argument("--no-api", action="store_true", help="Run without the loopback API")
     parser.add_argument("--stdin-control", action="store_true")
     parser.add_argument("--save-dir", type=Path)
+    parser.add_argument("--ignore-stop-command", action="store_true",
+                        help="Log but ignore the stdin stop command (signals still work)")
+    parser.add_argument("--ignore-signals", action="store_true",
+                        help="Ignore SIGINT/SIGBREAK too, so only a force kill ends the launcher")
     args = parser.parse_args()
     launcher = Launcher()
+    launcher.ignore_stop_command = args.ignore_stop_command
 
     def handle_stop(_signum, _frame):
-        launcher.stopping = True
+        if not args.ignore_signals:
+            launcher.stopping = True
 
     signal.signal(signal.SIGINT, handle_stop)
     if hasattr(signal, "SIGBREAK"):

@@ -27,6 +27,7 @@ from .world.watcher import SaveWatcher
 from .world_page import ALERT_COLOR, WorldPage
 
 IS_WINDOWS = os.name == "nt"
+STOP_SIGNAL_DELAY_MS = 6000  # fall back to a console signal if the stdin stop is ignored
 STOP_TIMEOUT_MS = 20000
 MAX_LOG_BLOCKS = 5000
 PAGES = ("Overview", "Console", "Players", "World", "Settings")
@@ -102,6 +103,8 @@ class MainWindow(QMainWindow):
 
         self.kill_timer = QTimer(self, singleShot=True)
         self.kill_timer.timeout.connect(self.force_kill)
+        self.signal_timer = QTimer(self, singleShot=True)
+        self.signal_timer.timeout.connect(self._stop_signal_fallback)
         self.restart_timer = QTimer(self, singleShot=True)
         self.restart_timer.timeout.connect(self.start)
         self.poll_timer = QTimer(self, singleShot=True)
@@ -513,10 +516,12 @@ class MainWindow(QMainWindow):
         self.world_snapshot = None
         self.world_page.set_folder(server_folder)
         if server_folder is not None:
-            options = {} if self._world_parse is None else {"parse": self._world_parse}
+            # Older saves are imported only with the real parser, never with an injected one.
+            options = {"backfill": True} if self._world_parse is None else {"parse": self._world_parse}
             self.save_watcher = SaveWatcher(server_folder, lambda: self.snapshot.save_name,
                                             parent=self, **options)
             self.save_watcher.snapshotReady.connect(self._receive_world_snapshot)
+            self.save_watcher.backfillProgress.connect(self.world_page.set_backfill)
             self.save_watcher.error.connect(self.world_snapshot_error)
         self._update_world_controls()
 
@@ -605,7 +610,7 @@ class MainWindow(QMainWindow):
             self.proc.kill()
             return
         if self._stop_requested:
-            self._send_stop_signal()
+            self._send_stop_command()
         if not self._web_disabled:
             self.poll_timer.start(150)
         self._sample_process()
@@ -651,11 +656,28 @@ class MainWindow(QMainWindow):
         self._stop_requested = True
         self._refresh_status()
         self._refresh_overview()
-        if self.proc.processId():
-            self._send_stop_signal()
+        self._send_stop_command()
+        # Escalate: stop command (now), console signal (after a grace period), force kill (last).
+        self.signal_timer.start(STOP_SIGNAL_DELAY_MS)
         self.kill_timer.start(STOP_TIMEOUT_MS)
 
+    def _send_stop_command(self):
+        """Ask the launcher to stop over its stdin control channel; signal if that fails."""
+        if self.proc.state() != QProcess.ProcessState.Running:
+            return  # _on_started repeats the request once the launcher is running
+        command = b"stop\n"
+        if self.proc.write(command) != len(command):
+            self._send_stop_signal()
+
+    def _stop_signal_fallback(self):
+        if (self.proc is not None and self._stop_requested
+                and self.proc.state() == QProcess.ProcessState.Running):
+            self.system_message("Launcher did not stop on request; sending a stop signal.")
+            self._send_stop_signal()
+
     def _send_stop_signal(self):
+        if self.proc is None or not self.proc.processId():
+            return
         if IS_WINDOWS:
             self.proc.write(b"q\n")
             return
@@ -724,6 +746,7 @@ class MainWindow(QMainWindow):
 
     def _reset_session(self):
         self.kill_timer.stop()
+        self.signal_timer.stop()
         self.poll_timer.stop()
         self.stats_timer.stop()
         self._stop_polling()
@@ -738,7 +761,8 @@ class MainWindow(QMainWindow):
         if not self._closing:
             self._closing = True
             self.restart_pending = False
-            for timer in (self.restart_timer, self.kill_timer, self.poll_timer, self.stats_timer):
+            for timer in (self.restart_timer, self.kill_timer, self.signal_timer,
+                          self.poll_timer, self.stats_timer):
                 timer.stop()
             self._stop_polling()
             if self.save_watcher is not None:

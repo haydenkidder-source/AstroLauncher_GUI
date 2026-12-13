@@ -158,7 +158,7 @@ class TestGuiSmoke(unittest.TestCase):
         self.wait_for(lambda: window.proc is None and window.status == "stopped", "graceful stop")
         self.assert_controls(start=True, stop=False, restart=False)
         self.assertEqual(window.rcon_status.caption.text(), "Launcher not running")
-        self.assertIn("Kill Server:", window.console.toPlainText())
+        self.assertIn("Kill Server: Launcher shutting down via GUI", window.console.toPlainText())
         self.assertIn("Launcher exited (code 0).", window.console.toPlainText())
 
         window.console_buttons[0].click()

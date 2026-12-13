@@ -13,9 +13,9 @@ from PySide6.QtWidgets import (
 
 from .theme import GREEN, MUTED, Status, column, heading, label, metric_card, panel, row
 from .world.actors import _catalog
-from .world.load_report import nugget_total
+from .world.load_report import ESTIMATED_CAVEAT, FALLBACK_CAVEAT, nugget_total
 from .world.page_data import ALERT_FIELDS, DEFAULT_ALERTS, WorldPageData
-from .world_chart import CENTER, LEFT, RIGHT, SERIES, TrendChart
+from .world_chart import CENTER, ESTIMATED_CAPTIONS, LEFT, RIGHT, SERIES, TrendChart
 
 
 ALERT_COLOR = "#ff8a3d"
@@ -188,6 +188,8 @@ class WorldPage(QWidget):
         self._read_at = None
         self._can_refresh = self._can_save = False
         self._save_requested_at = None
+        self._backfill = None
+        self._backfill_refresh = 0
 
         layout = column(self, 10)
         header = row()
@@ -238,7 +240,7 @@ class WorldPage(QWidget):
         self.tether_value = label(DASH, "metric")
         self.tether_delta = label("", "muted")
         counts.addWidget(metric_card("Tether count", self.tether_value, self.tether_delta))
-        self.caveat = label("Loose counts may include stored or attached items.", "muted")
+        self.caveat = label(FALLBACK_CAVEAT, "muted")
         self.caveat.setWordWrap(True)
         counts.addWidget(self.caveat)
         counts.addStretch()
@@ -256,12 +258,14 @@ class WorldPage(QWidget):
         self.legend = QWidget()
         legend = row(14)
         self.legend.setLayout(legend)
+        self.legend_captions = {}
         for caption, color in (*SERIES, ("Lag mark", MUTED)):
             entry = row(4)
             swatch = label("┊" if caption == "Lag mark" else "━")
             swatch.setStyleSheet(f"color: {color};")
             entry.addWidget(swatch)
-            entry.addWidget(label(caption, "muted"))
+            self.legend_captions[caption] = label(caption, "muted")
+            entry.addWidget(self.legend_captions[caption])
             legend.addLayout(entry)
         legend.addStretch()
         trend_layout.addWidget(self.legend)
@@ -299,7 +303,7 @@ class WorldPage(QWidget):
         self._stop_data()
         self._end_save()
         self._settings_loaded = self._history_available = self._from_history = False
-        self._read_at = None
+        self._read_at = self._backfill = None
         self.settings = DEFAULT_ALERTS.copy()
         self.warning.hide()
         self.chart.set_trends(([], [], []), [])
@@ -405,6 +409,12 @@ class WorldPage(QWidget):
         self.mark_button.setToolTip("" if self._history_available else "World history is unavailable.")
         loose = report["loose_candidates"] if has_report else None
         before = previous["loose_candidates"] if previous is not None else None
+        estimated = bool(loose and loose.get("attachment_information_available"))
+        if before is not None and bool(before.get("attachment_information_available")) != estimated:
+            before = None  # Candidate counts and estimated loose counts are not comparable.
+        self.caveat.setText(ESTIMATED_CAVEAT if estimated else FALLBACK_CAVEAT)
+        for (caption, _), estimated_caption in zip(SERIES, ESTIMATED_CAPTIONS):
+            self.legend_captions[caption].setText(estimated_caption if estimated else caption)
         self.loose_table.set_rows(_count_rows(loose["by_category"] if loose else None,
                                             before["by_category"] if before else None), visible_rows=4)
         self.mineral_table.set_rows(_count_rows(_mineral_counts(loose) if loose else None,
@@ -452,13 +462,28 @@ class WorldPage(QWidget):
 
     def _refresh_age(self):
         if self._read_at is None:
-            self.subtitle.setText("No save read yet")
-            return
-        age = max(0, int((time.time() - self._read_at) / 60))
-        stamp = datetime.fromtimestamp(self._read_at).strftime("%H:%M")
-        history = " · from history" if self._from_history else ""
-        self.subtitle.setText(f"Last save read {stamp} ({age} min ago) · "
-                              f"{self.report['parse_seconds']:.1f} s parse{history}")
+            caption = "No save read yet"
+        else:
+            age = max(0, int((time.time() - self._read_at) / 60))
+            stamp = datetime.fromtimestamp(self._read_at).strftime("%H:%M")
+            history = " · from history" if self._from_history else ""
+            caption = (f"Last save read {stamp} ({age} min ago) · "
+                       f"{self.report['parse_seconds']:.1f} s parse{history}")
+        if self._backfill is None:
+            self.subtitle.setText(caption)
+            self.subtitle.setToolTip("")
+        else:
+            self.subtitle.setText("Backfilling history ({}/{})...".format(*self._backfill))
+            self.subtitle.setToolTip(caption)
+
+    def set_backfill(self, done, total):
+        """Show import progress in the subtitle. A total of zero means it has finished."""
+        self._backfill = (done, total) if total else None
+        self._refresh_age()
+        now = time.monotonic()
+        if self.data is not None and self._history_available and (not total or now - self._backfill_refresh >= 3):
+            self._backfill_refresh = now
+            self.data.submit("trends")
 
     def _refresh_alerts(self):
         on = self.settings["enabled"]
