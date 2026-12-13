@@ -161,9 +161,9 @@ class WatcherTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def make_watcher(self, parse):
+    def make_watcher(self, parse, **options):
         watcher = SaveWatcher(self.root, lambda: self.save_name, parse=parse,
-                              poll_interval_ms=25, stable_ms=100)
+                              poll_interval_ms=25, stable_ms=100, **options)
         watcher.snapshotReady.connect(self.snapshots.append)
         watcher.error.connect(self.errors.append)
         self.addCleanup(watcher.stop)
@@ -232,6 +232,33 @@ class WatcherTests(unittest.TestCase):
         os.utime(other, (1700000100, 1700000100))
         self.wait_for(lambda: bool(self.snapshots))
         self.assertEqual(self.snapshots[0].file_name, plain.name)
+
+    def test_backfill_waits_for_the_active_name_after_a_fallback_read(self):
+        def parse(path):
+            return {"actor_count": 0}, [], 0
+
+        watcher = self.make_watcher(parse, backfill=True)
+        progress = []
+        watcher.backfillProgress.connect(lambda done, total: progress.append((done, total)))
+        active = self.create(watcher, "Crew$2026.12.13-12.00.00.savegame")
+        fallback = self.create(watcher, "Other$2026.12.13-12.00.00.savegame")
+        os.utime(active, (1700000000, 1700000000))
+        os.utime(fallback, (1700000010, 1700000010))
+        backup = watcher.directory.parent / "Backup" / "SaveGames"
+        backup.mkdir(parents=True)
+        active_backup = backup / "Crew$2026.12.12-12.00.00.savegame"
+        active_backup.write_bytes(b"backup")
+        (backup / "Other$2026.12.12-12.00.00.savegame").write_bytes(b"backup")
+
+        self.wait_for(lambda: bool(self.snapshots))
+        self.assertEqual(self.snapshots[0].file_name, fallback.name)
+        self.assertFalse(watcher._backfill_started)
+        self.assertFalse((self.root / "AstroLauncherGUI").exists())
+
+        self.save_name = "CREW"
+        self.wait_for(lambda: progress[-1:] == [(0, 0)])
+        saved = WorldHistory(self.root).recent_snapshots()
+        self.assertEqual([(row["save_file"], row["backfilled"]) for row in saved], [(active_backup.name, 1)])
 
 
 class ChartTests(unittest.TestCase):

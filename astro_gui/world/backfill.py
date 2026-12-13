@@ -6,7 +6,7 @@ import sqlite3
 from threading import Lock
 
 from .history import WorldHistory
-from .snapshot import MAX_SAVE_BYTES, scan_save_files
+from .snapshot import MAX_SAVE_BYTES, SAVE_NAME, scan_save_files
 
 
 # Master switch: set to False to ship without importing older saves.
@@ -17,11 +17,23 @@ PAUSE_SECONDS = 0.25
 _BACKFILL_LOCK = Lock()
 
 
-def _candidates(directory, current, active, recorded, stopping):
+def save_family(name):
+    match = SAVE_NAME.fullmatch(name)
+    return (match[1] if match else name[:-len(".savegame")]).casefold()
+
+
+def _family_snapshot_count(history, family):
+    # Count rows without reading the aggregate payloads, including rows from older schemas.
+    with history._connect() as connection:
+        return sum(count for name, count in connection.execute(
+            "SELECT save_file, COUNT(*) FROM world_snapshots GROUP BY save_file"
+        ) if save_family(name) == family)
+
+
+def _candidates(directory, current, family, recorded, stopping):
     backup = directory.parent / "Backup" / "SaveGames"
     cutoff = (current.saved_at(), current.mtime_ns) if current else (datetime.now(timezone.utc), 0)
     seen = set(recorded)
-    family = active or (current.family if current is not None else "")
     if current is not None:
         seen.add(current.version)
     files = []
@@ -30,7 +42,7 @@ def _candidates(directory, current, active, recorded, stopping):
             for source in scan_save_files(folder):
                 if stopping.is_set():
                     return []
-                if source.version in seen or (family and source.family != family):
+                if source.version in seen or save_family(source.path.name) != family:
                     continue
                 saved_at = source.saved_at()
                 if (saved_at, source.mtime_ns) < cutoff:
@@ -73,6 +85,12 @@ def _read_when_idle(source, parse, read_lock, live_pending, stopping):
 
 def backfill_history(folder, directory, current, active, parse, read_lock, live_pending, stopping, progress):
     """Run one cancellable import batch. A running decode can finish in memory."""
+    if not active:
+        progress.put(None)
+        return
+    family = active.casefold()
+    if current is not None and save_family(current.path.name) != family:
+        current = None
     while not stopping.is_set():
         if _BACKFILL_LOCK.acquire(timeout=0.05):
             break
@@ -81,9 +99,9 @@ def backfill_history(folder, directory, current, active, parse, read_lock, live_
     try:
         _lower_priority()
         history = WorldHistory(folder)
-        if history.snapshot_count() >= BACKFILL_MIN_SNAPSHOTS:
+        if _family_snapshot_count(history, family) >= BACKFILL_MIN_SNAPSHOTS:
             return
-        files = _candidates(directory, current, active, history.recorded_sources(), stopping)
+        files = _candidates(directory, current, family, history.recorded_sources(), stopping)
         if not files:
             return
         progress.put((0, len(files)))

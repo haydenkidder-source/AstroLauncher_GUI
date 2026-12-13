@@ -292,6 +292,19 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(history.latest_snapshot()["backfilled"], 1)
         self.assertEqual(self.drain(), [(0, 2), (1, 2), (2, 2), None])
 
+    def test_other_families_do_not_count_towards_the_trigger(self):
+        current = self.put(self.saves, "2026.12.13-12.00.00", b"live")
+        older = self.put(self.backup, "2026.12.12-10.00.00")
+        self.put(self.backup, "2026.12.12-11.00.00", family="Crew$Manual")
+        history = WorldHistory(self.root)
+        for index in range(backfill.BACKFILL_MIN_SNAPSHOTS):
+            history.record_world_snapshot(estimated(NOW, *ARRIVAL, name="Other.savegame", mtime_ns=index))
+
+        self.run_backfill(current.name)
+
+        self.assertEqual(self.parsed, [older.name])
+        self.assertEqual(history.snapshot_count(), backfill.BACKFILL_MIN_SNAPSHOTS + 1)
+
     def test_recorded_files_are_not_parsed_again_and_live_reads_are_skipped(self):
         self.put(self.saves, "2026.12.13-12.00.00", b"live")
         live = self.put(self.saves, "2026.12.13-11.00.00", b"arrive")

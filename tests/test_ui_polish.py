@@ -110,6 +110,14 @@ class TestPlayerTableSizing(UiTestCase):
         self.assertEqual(window.players_table.height(), 32 + 56 * 3)
         self.assertFalse(window.players_table.verticalScrollBar().isVisible())
 
+    def test_empty_state_panel_is_not_squeezed(self):
+        window = self.make_window()
+        self.settle(window, (1280, 720))
+        self.assertEqual(window.player_empty.height(), 180)
+        self.assertGreaterEqual(window.player_panel.height(),
+                                window.player_panel.layout().minimumSize().height())
+        self.assertLess(window.player_panel.height(), 260)  # not stretched to the window bottom
+
     def test_window_does_not_grow_when_players_appear(self):
         window = self.make_window()
         self.settle(window, (1024, 600))

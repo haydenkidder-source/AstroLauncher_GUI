@@ -433,6 +433,8 @@ class MainWindow(QMainWindow):
         self.players_table.setMaximumHeight(rows)
         margins = self.player_layout.contentsMargins()
         content = rows if self._players else self.player_empty.maximumHeight()
+        self.player_panel.ensurePolished()  # measure with the stylesheet fonts applied
+        self.player_heading.invalidate()
         self.player_panel.setMaximumHeight(
             content + self.player_heading.sizeHint().height() + self.player_layout.spacing()
             + margins.top() + margins.bottom() + 2  # the panel's 1px border

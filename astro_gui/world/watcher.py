@@ -10,8 +10,8 @@ import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from .backfill import BACKFILL_ENABLED, backfill_history
-from .snapshot import MAX_SAVE_BYTES, SAVE_NAME, SaveFile, parse_world
+from .backfill import BACKFILL_ENABLED, backfill_history, save_family
+from .snapshot import MAX_SAVE_BYTES, SaveFile, parse_world
 
 
 QUICK_POLL_MS = 250
@@ -81,10 +81,7 @@ def _scan_saves(directory, active, results):
                 key = candidate.mtime_ns, entry.name
                 if newest is None or key > (newest.mtime_ns, newest.path.name):
                     newest = candidate
-                match = SAVE_NAME.fullmatch(entry.name)
-                # Autosaves carry a timestamp. A manual or renamed save is just <name>.savegame.
-                family = (match[1] if match else entry.name[:-len(".savegame")]).casefold()
-                if active and family == active:
+                if active and save_family(entry.name) == active:
                     if preferred is None or key > (preferred.mtime_ns, preferred.path.name):
                         preferred = candidate
     except (FileNotFoundError, NotADirectoryError):
@@ -223,8 +220,10 @@ class SaveWatcher(QObject):
             if scan_error is None:
                 scan_error = "No world save file found."
 
-        if self._backfill and not self._backfill_started and candidate is not None:
-            self._start_backfill(candidate, (self._get_save_name() or "").casefold())
+        if self._backfill and not self._backfill_started and preferred is not None:
+            active = (self._get_save_name() or "").casefold()
+            if active and save_family(preferred.path.name) == active:
+                self._start_backfill(preferred, active)
         fast = pending or self._working or now < self._expected_until
         self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS) if fast else self._poll_interval_ms)
         previous_scan_error, self._folder_error = self._folder_error, scan_error
