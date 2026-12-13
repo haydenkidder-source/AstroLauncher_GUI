@@ -4,22 +4,28 @@
 - Stop your current (stock) AstroLauncher and the Astroneer server. Two launchers can't share the server and ports.
 - Back up `D:\AstroneerServer\Astro\Saved\SaveGames` (copy the folder somewhere) just in case.
 
-## 1. Get the code
-Put the repo in a folder that is **not** inside the server folder. The `master` branch is the v1.9.0 release (the version is in `cogs/utils.py`):
+## 1. Get the program (pick one)
+
+**A. The EXE (no Python needed) - recommended.**
+1. On GitHub open the repo's **Actions** tab -> the newest green **Build Windows EXE** run for `master` (or the dev branch).
+2. At the bottom, under **Artifacts**, download **AstroLauncherGUI-windows** (about 57 MB, you must be logged in to GitHub).
+3. Right-click the zip -> Extract All into a folder that is **not** inside the server folder (for example `C:\AstroLauncherGUI`). Keep `AstroLauncherGUI.exe` and `AstroLauncher.exe` together.
+4. Double-click `AstroLauncherGUI.exe`. Windows may say "Windows protected your PC" (the file is not code-signed): More info -> Run anyway. Antivirus programs sometimes flag programs built with PyInstaller; add an exception for the folder if it does.
+
+**B. From source (needs Python 3.11-3.13, 64-bit).** The `master` branch is the v1.9.0 release (the version is in `cogs/utils.py`):
 
 ```
 git clone https://github.com/haydenkidder-source/AstroLauncher_GUI.git
 cd AstroLauncher_GUI
 ```
 
-If you already have the folder: `git pull` on `master`.
+If you already have the folder: `git pull` on `master`. Then double-click `run_gui.bat`. The first run creates a `.venv` and installs packages (a few minutes, needs internet).
 
 ## 2. Run
-Double-click `run_gui.bat`. The first run creates a `.venv` and installs packages (a few minutes, needs internet).
-Then in the window: Console page -> Launch options -> Server path = `D:\AstroneerServer` -> press Start.
+In the window: Console page -> Launch options -> Server path = `D:\AstroneerServer` -> press Start.
 (The launcher reads/writes `Launcher.ini` in the server folder, the same one your stock launcher uses.)
 
-Windows may ask to allow Python through the firewall the first time. Allow it on private networks.
+Windows may ask to allow the program through the firewall the first time. Allow it on private networks.
 Your server folder is remembered for next time. The launcher uses the same `Launcher.ini` as your stock launcher, so keep `DisableWebServer` off and the web port at its default (the GUI reads player counts, FPS and the player table from the launcher's local web API).
 
 ## 3. What to check (tell me yes/no for each, plus anything odd)
