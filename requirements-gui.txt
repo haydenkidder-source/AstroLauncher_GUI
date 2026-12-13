@@ -1,0 +1,12 @@
+# Dependencies for running AstroLauncherGUI.py (and the launcher it starts) from source.
+# NOTE: do NOT install the old "asyncio" package from PyPI; it breaks modern Python.
+PySide6
+psutil
+watchdog
+colorlog
+tornado
+ipy
+pathvalidate
+pypakparser==1.2.0
+packaging
+chardet

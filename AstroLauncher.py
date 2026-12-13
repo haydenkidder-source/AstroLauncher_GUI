@@ -15,7 +15,6 @@ import subprocess
 import sys
 import time
 import zipfile
-from distutils import dir_util
 from threading import Thread
 
 import psutil
@@ -533,7 +532,7 @@ class AstroLauncher():
 
             if update_downloaded:
                 open("update.p", "wb").write(b"transfer")
-                dir_util.copy_tree(updateLocation, self.astroPath)
+                shutil.copytree(updateLocation, self.astroPath, dirs_exist_ok=True)
                 open("update.p", "wb").write(b"complete")
 
             cur_version = "0.0"
