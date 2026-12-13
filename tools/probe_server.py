@@ -27,6 +27,7 @@ GUID = re.compile(
     r"(?<![\da-f])(?:[\da-f]{32}|[\da-f]{8}(?:-[\da-f]{8}){3}|"
     r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?![\da-f])", re.I
 )
+DECIMAL_ID = re.compile(r"(?<!\d)\d{15,}(?!\d)")  # numeric player IDs, e.g. PlayerGuid="7530..."
 IPV4 = re.compile(r"(?<![\d.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?!\d)")
 IPV6 = re.compile(r"(?<!\w)[0-9a-f:.]*:[0-9a-f:.]*:[0-9a-f:.]*(?:%[\w.-]+)?", re.I)
 LOG_PREFIX = re.compile(r"^\[.*?\]\[.*?\]\s*")
@@ -87,7 +88,7 @@ def settings_report(report, path, section_name, only=None):
         if normalized in PRIVATE_KEYS:
             value = "<redacted>"
         elif normalized == "playerproperties":
-            value = GUID.sub("<redacted>", value)
+            value = DECIMAL_ID.sub(lambda m: m[0][:4] + "***", GUID.sub("<redacted>", value))
         if only is None or normalized == only:
             report.append(f"  {key} = {value}")
     if only and not any(key.casefold() == only for key, _ in entries):
@@ -202,7 +203,7 @@ def logs_report(report, directory):
     with path.open(encoding="utf-8-sig", errors="replace") as stream:
         for line in stream:
             line = line.rstrip("\r\n")
-            line = GUID.sub("<redacted>", IPV4.sub("<redacted>", IPV6.sub(redact_ipv6, line)))
+            line = DECIMAL_ID.sub("<redacted>", GUID.sub("<redacted>", IPV4.sub("<redacted>", IPV6.sub(redact_ipv6, line))))
             tail.append(line)
             message = LOG_PREFIX.sub("", line, count=1)
             category = LOG_CATEGORY.match(message)
@@ -258,6 +259,7 @@ def reply_report(report, raw, password):
             if secret:
                 value = value.replace(secret, "<redacted>")
         value = IPV4.sub("<redacted>", value)
+        value = DECIMAL_ID.sub(lambda match: match[0][:4] + "***", value)
         return GUID.sub(lambda match: match[0][:4] + "***", value)
 
     safe = redact(raw)
