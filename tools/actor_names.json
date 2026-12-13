@@ -1,0 +1,944 @@
+{
+  "AstroCorpse_Discovery_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Astroneer discovery remains",
+    "note": "Descriptive label from saved actor asset /Game/Character/AstroCorpse_Discovery."
+  },
+  "Astro_Pack_Discovery_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Discovery backpacks",
+    "note": "Descriptive label from saved actor asset /Game/Character/Astro_Pack_Discovery."
+  },
+  "BP_GW_StormSpawnLocation_Arid_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Arid storm spawn markers",
+    "note": "Descriptive label from saved actor asset /Game/U32_Expansion/ProceduralGenerationAssets/PlacementActors/BP_GW_StormSpawnLocation_Arid."
+  },
+  "BP_GW_StormSpawnLocation_Radiated_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Radiated storm spawn markers",
+    "note": "Descriptive label from saved actor asset /Game/U32_Expansion/ProceduralGenerationAssets/PlacementActors/BP_GW_StormSpawnLocation_Radiated."
+  },
+  "Battery_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Batteries",
+    "note": "Saved actor asset /Game/Components_Small/Battery and its ItemComponent.ItemType ItemTypes/Components/Battery.Battery_C."
+  },
+  "Beacon_Home_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Home beacons",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/Beacon_Home."
+  },
+  "Beacon_MissionReward_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Mission reward beacons",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/Beacon_MissionReward."
+  },
+  "Beacon_Shuttle_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Shuttle beacons",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/Beacon_Shuttle."
+  },
+  "Beacon_Small_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Small beacon actors",
+    "note": "Saved Exploration/Beacon_Small actor class is distinct from Beacon_Small_Item_C."
+  },
+  "Beacon_Small_Item_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Small beacon items",
+    "note": "Saved actor-owned ItemComponent.ItemType ends in Beacon.Beacon_C."
+  },
+  "Beacon_Story_C": {
+    "category": "beacon",
+    "confidence": "verified",
+    "label": "Story beacons",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/Beacon_Story."
+  },
+  "Breadboard_T3_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Tier 3 mounting pads",
+    "note": "Saved Slots/Pads asset and actor-owned ItemComponent.ItemType Breadboard_Tier3 identify a mounting pad."
+  },
+  "BrokenCatalog_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Broken catalogs",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/BrokenCatalog and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_BrokenCatalog.ItemType_BrokenCatalog_C."
+  },
+  "BuiltInVehicleSeat_C": {
+    "category": "vehicle",
+    "confidence": "verified",
+    "label": "Built-in vehicle seats",
+    "note": "Saved actor asset /Game/Components_Medium/BuiltInVehicleSeat and its ItemComponent.ItemType ItemTypes/Components/BuiltInVehicleSeat_IT.BuiltInVehicleSeat_IT_C."
+  },
+  "Chamber_18p_30s_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Gateway chambers (18p, 30s)",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Gates/Chambers/Chamber_18p_30s."
+  },
+  "Chamber_2p_30s_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Gateway chambers (2p, 30s)",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Gates/Chambers/Chamber_2p_30s."
+  },
+  "ChassisPad_Small_StreamingPower_Drilled_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Small chassis pads",
+    "note": "Saved Slots/Pads asset has a SlotsComponent and a TetherAttachComponent. Exact use is unverified."
+  },
+  "ConsumableJumpjet_BP_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Consumable jump jets",
+    "note": "Saved actor asset /Game/Components_Small/Jetpacks/ConsumableJumpjet_BP and its ItemComponent.ItemType ItemTypes/Components/ConsumableJumpjet_IT.ConsumableJumpjet_IT_C."
+  },
+  "Debris_Base_01_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Base debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Base_01 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Base_01.ItemType_Debris_Base_01_C."
+  },
+  "Debris_Base_02_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Base debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Base_02 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Base_02.ItemType_Debris_Base_02_C."
+  },
+  "Debris_Frame_01_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Frame debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Frame_01 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Frame_01.ItemType_Debris_Frame_01_C."
+  },
+  "Debris_Panel_01_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Panel debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Panel_01 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Panel_01.ItemType_Debris_Panel_01_C."
+  },
+  "Debris_Panel_02_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Panel debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Panel_02 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Panel_02.ItemType_Debris_Panel_02_C."
+  },
+  "Debris_Panel_03_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Panel debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Panel_03 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Panel_03.ItemType_Debris_Panel_03_C."
+  },
+  "Debris_Solar_01_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Solar debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Solar_01 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Solar_01.ItemType_Debris_Solar_01_C."
+  },
+  "Debris_Solar_02_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Solar debris",
+    "note": "Saved actor asset /Game/Scenarios/Manmade/Debris_Solar_02 and its ItemComponent.ItemType ItemTypes/Debris/ItemType_Debris_Solar_02.ItemType_Debris_Solar_02_C."
+  },
+  "Destructible_PlacementActor_Base_BoulderIce_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Destructible ice boulders",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Destructibles/Destructible_PlacementActor_Base_BoulderIce and its ItemComponent.ItemType ItemTypes/Destructibles/Destructible_PlacementActor_BoulderIce_IT.Destructible_PlacementActor_BoulderIce_IT_C."
+  },
+  "Dynamite_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Dynamite",
+    "note": "Saved actor asset /Game/Components_Small/Dynamite and its ItemComponent.ItemType ItemTypes/Components/Dynamite.Dynamite_C."
+  },
+  "ExtenderBundle_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Power extender bundles",
+    "note": "Saved actor asset /Game/Items/ExtenderBundle and its ItemComponent.ItemType ItemTypes/Components/ExtenderBundle.ExtenderBundle_C."
+  },
+  "Filter_Bundle_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Oxygen filter bundles",
+    "note": "Saved actor asset /Game/Components_Small/Filter_Bundle and its ItemComponent.ItemType ItemTypes/Components/Filter.Filter_C."
+  },
+  "Firework_Rocket_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Fireworks",
+    "note": "Saved actor asset /Game/Components_Medium/Firework_Rocket and its ItemComponent.ItemType ItemTypes/Fireworks.Fireworks_C."
+  },
+  "FloodLight_BP_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Floodlights",
+    "note": "Saved actor asset /Game/Components_Small/FloodLight_BP and its ItemComponent.ItemType ItemTypes/FloodLight_IT.FloodLight_IT_C."
+  },
+  "Generator_Medium_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Medium generators",
+    "note": "Saved actor asset /Game/Components_Medium/Generator_Medium and its ItemComponent.ItemType ItemTypes/Components/Generator.Generator_C."
+  },
+  "Generator_Small_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Small generators",
+    "note": "Saved actor asset /Game/Components_Small/Generator_Small and its ItemComponent.ItemType ItemTypes/Components/Generator_Small.Generator_Small_C."
+  },
+  "GenericSelectorControlPanel_4Button_Repeat_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Four-button selector panels",
+    "note": "Descriptive label from saved actor asset /Game/ControlPanels/GenericSelector/GenericSelectorControlPanel_4Button_Repeat."
+  },
+  "Harvestable_Terran_Crevasses_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Terran crevasse harvestables",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Harvestables/Planets/Terran/Harvestable_Terran_Crevasses."
+  },
+  "Harvestable_Terran_Crust_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Terran crust harvestables",
+    "note": "Saved class path is under Scenarios/Harvestables/Planets/Terran. Contents and yield are unverified."
+  },
+  "Harvestable_Terran_Mountains_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Terran mountain harvestables",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Harvestables/Planets/Terran/Harvestable_Terran_Mountains."
+  },
+  "Harvestable_Terran_Plains_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Terran plains harvestables",
+    "note": "Saved class path is under Scenarios/Harvestables/Planets/Terran. Contents and yield are unverified."
+  },
+  "Hazard_ExplodeLobber_Harmless_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Harmless lobber plants",
+    "note": "Descriptive label from saved actor asset /Game/Decorators/Hazards/Harmless/Hazard_ExplodeLobber_Harmless."
+  },
+  "Hazard_Popper_01_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Popper plants",
+    "note": "Descriptive label from saved actor asset /Game/Decorators/Hazards/Hazard_Popper_01."
+  },
+  "HolidayGift_Debris1_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Holiday debris",
+    "note": "Saved actor asset /Game/Components_Small/HolidayLTE_2019/HolidayGift_Debris1 and its ItemComponent.ItemType ItemTypes/HolidayLTE_2019/Holiday_Debris1_IT.Holiday_Debris1_IT_C."
+  },
+  "HolidayGift_Debris2_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Holiday debris",
+    "note": "Saved actor asset /Game/Components_Small/HolidayLTE_2019/HolidayGift_Debris2 and its ItemComponent.ItemType ItemTypes/HolidayLTE_2019/Holiday_Debris2_IT.Holiday_Debris2_IT_C."
+  },
+  "HolidayGift_Robot1_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Holiday toy robots (1)",
+    "note": "Saved actor asset /Game/Components_Small/HolidayLTE_2019/HolidayGift_Robot1 and its ItemComponent.ItemType ItemTypes/HolidayLTE_2019/Holiday_Robot1_IT.Holiday_Robot1_IT_C."
+  },
+  "HolidayGift_Robot2_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Holiday toy robots (2)",
+    "note": "Saved actor asset /Game/Components_Small/HolidayLTE_2019/HolidayGift_Robot2 and its ItemComponent.ItemType ItemTypes/HolidayLTE_2019/Holiday_Robot2_IT.Holiday_Robot2_IT_C."
+  },
+  "Horn_T1-02_BP_C": {
+    "category": "decor",
+    "confidence": "inferred",
+    "label": "Small horns",
+    "note": "Saved class and ItemType both say Horn_T1-02. Model name is unconfirmed; the wiki lists multiple small horns. https://astroneer.wiki.gg/wiki/Horns"
+  },
+  "Item_ModernPOI_Wrecked_DropshipDoor_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked dropship doors",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_DropshipDoor and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_DropshipDoor.ItemType_Wrecked_DropshipDoor_C."
+  },
+  "Item_ModernPOI_Wrecked_DropshipLid_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked dropship lids",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_DropshipLid and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_DropshipLid.ItemType_Wrecked_DropshipLid_C."
+  },
+  "Item_ModernPOI_Wrecked_DropshipPanelLg_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Large wrecked dropship panels",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_DropshipPanelLg and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_DropshipPanelLg.ItemType_Wrecked_DropshipPanelLg_C."
+  },
+  "Item_ModernPOI_Wrecked_Dropship_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked dropships",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_Dropship and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_Dropship.ItemType_Wrecked_Dropship_C."
+  },
+  "Item_ModernPOI_Wrecked_Generator_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked generators",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_Generator and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_Generator.ItemType_Wrecked_Generator_C."
+  },
+  "Item_ModernPOI_Wrecked_PanelSm_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Small wrecked panels",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_PanelSm and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_PanelSm.ItemType_Wrecked_PanelSm_C."
+  },
+  "Item_ModernPOI_Wrecked_ResearchPlatform_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked research platforms",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_ResearchPlatform and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_ResearchPlatform.ItemType_Wrecked_ResearchPlatform_C."
+  },
+  "Item_ModernPOI_Wrecked_RoverSeatT2_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked rover seats",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_RoverSeatT2 and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_RoverSeatT2.ItemType_Wrecked_RoverSeatT2_C."
+  },
+  "Item_ModernPOI_Wrecked_Smelter_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked smelters",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_Smelter and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_Smelter.ItemType_Wrecked_Smelter_C."
+  },
+  "Item_ModernPOI_Wrecked_Wind_C": {
+    "category": "debris",
+    "confidence": "verified",
+    "label": "Wrecked wind turbines",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/POItems/Item_ModernPOI_Wrecked_Wind and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_Wind.ItemType_Wrecked_Wind_C."
+  },
+  "LandingPad_Starter_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Starter landing pads",
+    "note": "Saved actor asset /Game/Components_Large/LandingPad_Starter and its ItemComponent.ItemType ItemTypes/Components/LandingPad_Starter_IT.LandingPad_Starter_IT_C."
+  },
+  "ModernPOI_Research_U_A-01_Medium_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Research wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Research_U_A-01_Medium and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_T3_Platform_Base.ItemType_Wrecked_T3_Platform_Base_C."
+  },
+  "ModernPOI_Research_U_D-01_Medium_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Research wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Research_U_D-01_Medium and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_SemiWrecked_T3_Platform_Base.ItemType_SemiWrecked_T3_Platform_Base_C."
+  },
+  "ModernPOI_Rover_A-01_Small_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rover wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Rover_A-01_Small and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_RoverT3.ItemType_Wrecked_RoverT3_C."
+  },
+  "ModernPOI_Rover_B-01_Small_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rover wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Rover_B-01_Small and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_RoverT3.ItemType_Wrecked_RoverT3_C."
+  },
+  "ModernPOI_Smelter_U_A-01_Medium_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Smelter wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Smelter_U_A-01_Medium and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_Wrecked_T3_Platform_Base.ItemType_Wrecked_T3_Platform_Base_C."
+  },
+  "ModernPOI_Smelter_U_D-01_Medium_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Smelter wreck sites",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Modern/Actors/ModernPOI_Smelter_U_D-01_Medium and its ItemComponent.ItemType ItemTypes/POI_Elements/ItemType_SemiWrecked_T3_Platform_Base.ItemType_SemiWrecked_T3_Platform_Base_C."
+  },
+  "NaturalLandingPad_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Natural landing pads",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/NaturalLandingPad."
+  },
+  "OrganicPOI_Terran_Crevasses_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran crevasse organic sites",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/POIs/Organic/Terran/OrganicPOI_Terran_Crevasses."
+  },
+  "OrganicPOI_Terran_Crust_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran crust organic sites",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/POIs/Organic/Terran/OrganicPOI_Terran_Crust."
+  },
+  "OrganicPOI_Terran_Forests_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran forest organic sites",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/POIs/Organic/Terran/OrganicPOI_Terran_Forests."
+  },
+  "OrganicPOI_Terran_Mountains_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran mountain organic sites",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/POIs/Organic/Terran/OrganicPOI_Terran_Mountains."
+  },
+  "OrganicPOI_Terran_Plains_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran plains organic sites",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/POIs/Organic/Terran/OrganicPOI_Terran_Plains."
+  },
+  "Oxygen_Tank_Small_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Small oxygen tanks",
+    "note": "Saved actor asset /Game/Components_Small/Oxygen_Tank_Small and its ItemComponent.ItemType ItemTypes/Components/Oxygen_Tank_Small.Oxygen_Tank_Small_C."
+  },
+  "Oxygenator_T2_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Oxygenators",
+    "note": "Saved actor asset /Game/Items/Oxygenator/Oxygenator_T2 and its ItemComponent.ItemType ItemTypes/Components/Oxygenator_T2.Oxygenator_T2_C."
+  },
+  "Oxygenator_T2_Starter_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Starter oxygenators",
+    "note": "Saved actor asset /Game/Items/Oxygenator/Oxygenator_T2_Starter and its ItemComponent.ItemType ItemTypes/Components/Oxygenator_T2_Starter_IT.Oxygenator_T2_Starter_IT_C."
+  },
+  "PackagedItem_T1_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Small packaged items",
+    "note": "Saved actor asset /Game/Items/Packages/PackagedItem_T1 and its ItemComponent.ItemType ItemTypes/PackagedItem_T1.PackagedItem_T1_C."
+  },
+  "PlacementActor_RailItem_Freight_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rail mission freight",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Missions/PlacementActor_RailItem_Freight and its ItemComponent.ItemType ItemTypes/Missions/PlacementActor_RailItem_Freight_IT.PlacementActor_RailItem_Freight_IT_C."
+  },
+  "PlacementActor_RailItem_IceCube_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rail mission ice blocks",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Missions/PlacementActor_RailItem_IceCube and its ItemComponent.ItemType ItemTypes/Missions/PlacementActor_RailItem_IceCube_IT.PlacementActor_RailItem_IceCube_IT_C."
+  },
+  "PlacementActor_RailItem_PylonA2_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rail mission pylons",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Missions/PlacementActor_RailItem_PylonA2 and its ItemComponent.ItemType ItemTypes/Missions/PlacementActor_RailItem_PylonA2_IT.PlacementActor_RailItem_PylonA2_IT_C."
+  },
+  "PlacementActor_RailItem_PylonA_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Rail mission pylons",
+    "note": "Saved actor asset /Game/Scenarios/POIs/Missions/PlacementActor_RailItem_PylonA and its ItemComponent.ItemType ItemTypes/Missions/PlacementActor_RailItem_PylonA_IT.PlacementActor_RailItem_PylonA_IT_C."
+  },
+  "PlanetProxy_BP_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Planet proxy actors",
+    "note": "Descriptive label from saved actor asset /Game/Exploration/PlanetProxy_BP."
+  },
+  "Plant_Harvestable_Artichoke_C": {
+    "category": "harvestable",
+    "confidence": "inferred",
+    "label": "Arctichoke plants",
+    "note": "Saved harvestable plant asset says Artichoke; the public Flora catalog uses Arctichoke. https://astroneer.wiki.gg/wiki/Flora"
+  },
+  "Plant_Harvestable_Bubbulb_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Bubbulb plants",
+    "note": "Descriptive label from saved actor asset /Game/U36_Expansion/Items/Plants/Plant_Harvestable_Bubbulb."
+  },
+  "Plant_Harvestable_FinWheel_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Finwheel plants",
+    "note": "Descriptive label from saved actor asset /Game/U36_Expansion/Items/Plants/Plant_Harvestable_FinWheel."
+  },
+  "Platform_Standard_T2x1_P4_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Tier 2 platforms",
+    "note": "Saved actor asset /Game/Slots/Pads/Platform_Standard_T2x1_P4 and its ItemComponent.ItemType ItemTypes/Components/Platform_Standard_T2x1_P4.Platform_Standard_T2x1_P4_C."
+  },
+  "Platform_Standard_T3x1_P4_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Tier 3 platforms",
+    "note": "Saved actor asset /Game/Slots/Pads/Platform_Standard_T3x1_P4 and its ItemComponent.ItemType ItemTypes/Components/Platform_Standard_T3x1_P4.Platform_Standard_T3x1_P4_C."
+  },
+  "PowerBar_Ringed_1_Oxygen_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Ringed oxygen indicators (1)",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed_1_Oxygen."
+  },
+  "PowerBar_Ringed_1_Source_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Ringed power source indicators (1)",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed_1_Source."
+  },
+  "PowerBar_Ringed_2_Source_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Ringed power source indicators (2)",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed_2_Source."
+  },
+  "PowerBar_Ringed_4_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Ringed power indicators (4)",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed_4."
+  },
+  "PowerBar_Ringed_4_singleColumn_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Single-column ringed power indicators (4)",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed_4_singleColumn."
+  },
+  "PowerBar_Ringed_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Ringed power indicators",
+    "note": "Descriptive label from saved actor asset /Game/Components/Power_Bars/PowerBar_Ringed."
+  },
+  "PowerCable_Streaming_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Power cables",
+    "note": "Descriptive label from saved actor asset /Game/Connectors/PowerCable_Streaming."
+  },
+  "Power_Cell_Bundle_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Power cell bundles",
+    "note": "Saved actor asset /Game/Components_Small/Power_Cell_Bundle and its ItemComponent.ItemType ItemTypes/Components/Power_Cells.Power_Cells_C."
+  },
+  "Printer_Breadboards_T1_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Small printers",
+    "note": "Saved actor asset /Game/Components_Small/Printer_Breadboards_T1 and its ItemComponent.ItemType ItemTypes/Components/BreadboardPrinter_T1.BreadboardPrinter_T1_C."
+  },
+  "Printer_Breadboards_T2_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Medium printers",
+    "note": "Saved actor asset /Game/Components_Medium/Printer_Breadboards_T2 and its ItemComponent.ItemType ItemTypes/Components/BreadboardPrinter_T2.BreadboardPrinter_T2_C."
+  },
+  "Printer_Breadboards_T3_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Large printers",
+    "note": "Saved actor asset /Game/Components_Large/Printer_Breadboards_T3 and its ItemComponent.ItemType ItemTypes/Components/BreadboardPrinter_T3.BreadboardPrinter_T3_C."
+  },
+  "Puzzle_Consume_Laterite_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Laterite puzzles",
+    "note": "Saved Terran puzzle class names Laterite and its ItemType identifies a consume-type puzzle box."
+  },
+  "Puzzle_PowerLimit_Terran_01_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran power-limit puzzles",
+    "note": "Saved actor asset /Game/Scenarios/Puzzles/World/Terran/Puzzle_PowerLimit_Terran_01 and its ItemComponent.ItemType ItemTypes/Puzzles/ItemType_Puzzlebox_Base_PowerLimit.ItemType_Puzzlebox_Base_PowerLimit_C."
+  },
+  "Puzzle_PowerMax_Terran_01_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Terran maximum-power puzzles",
+    "note": "Saved actor asset /Game/Scenarios/Puzzles/World/Terran/Puzzle_PowerMax_Terran_01 and its ItemComponent.ItemType ItemTypes/Puzzles/ItemType_Puzzlebox_Base_PowerMax.ItemType_Puzzlebox_Base_PowerMax_C."
+  },
+  "Repackager_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Packagers",
+    "note": "Saved actor asset /Game/Items/Repackager/Repackager and its ItemComponent.ItemType ItemTypes/Components/Repackager_T1.Repackager_T1_C."
+  },
+  "Repackager_CollectionActor_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Packager collection actors",
+    "note": "Saved Repackager collection actor path shares ItemType with the Packager item. This label counts the collection actor separately."
+  },
+  "ReroutePlacementHelper": {
+    "category": "other",
+    "confidence": "unknown",
+    "label": "Reroute placement helpers",
+    "note": "Native actor has unset ItemType and zero XYZ on all seven sample rows. Exact function is unresolved."
+  },
+  "ResearchModuleControlPanel_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Research chamber control panels",
+    "note": "Descriptive label from saved actor asset /Game/ControlPanels/ResearchModule/ResearchModuleControlPanel."
+  },
+  "ResearchModule_Tier2_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Research chambers",
+    "note": "Saved actor asset /Game/Components_Large/ResearchModule/ResearchModule_Tier2 and its ItemComponent.ItemType ItemTypes/Components/ResearchModule_Tier2.ResearchModule_Tier2_C."
+  },
+  "Research_T2Static_Terran_Crust_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Static Terran crust research",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/T2/Research_T2Static_Terran_Crust and its ItemComponent.ItemType ResearchItems/_New/ItemType_T2_Research_Terran_Crust_01.ItemType_T2_Research_Terran_Crust_01_C."
+  },
+  "ResearchableItem_Popper_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Popper research items",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/ResearchableItem_Popper_01 and its ItemComponent.ItemType ItemTypes/Researchables/Hazards/ItemType_Researchable_Popper_01.ItemType_Researchable_Popper_01_C."
+  },
+  "Researchable_Crust_Terran_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Terran crust research items",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/Planet_Specific/Researchable_Crust_Terran_01 and its ItemComponent.ItemType ItemTypes/Researchables/Planet_Specific/ItemType_Researchable_Terran_Crust_01.ItemType_Researchable_Terran_Crust_01_C."
+  },
+  "Researchable_EXO_High_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "EXO research items (high)",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/Researchable_EXO_High_01 and its ItemComponent.ItemType ItemTypes/Researchables/ItemType_Researchable_EXO_High_01.ItemType_Researchable_EXO_High_01_C."
+  },
+  "Researchable_EXO_Low_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "EXO research items (low)",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/Researchable_EXO_Low_01 and its ItemComponent.ItemType ItemTypes/Researchables/ItemType_Researchable_EXO_Low_01.ItemType_Researchable_EXO_Low_01_C."
+  },
+  "Researchable_EXO_Med_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "EXO research items (medium)",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/Researchable_EXO_Med_01 and its ItemComponent.ItemType ItemTypes/Researchables/ItemType_Researchable_EXO_Med_01.ItemType_Researchable_EXO_Med_01_C."
+  },
+  "Researchable_Plant_Terran_A_01_C": {
+    "category": "research",
+    "confidence": "verified",
+    "label": "Terran plant research items",
+    "note": "Saved actor asset /Game/Scenarios/Research_Items/Content/ResearchableItems/Planet_Specific/Researchable_Plant_Terran_A_01 and its ItemComponent.ItemType ItemTypes/Researchables/Planet_Specific/ItemType_Researchable_Terran_Plant_A_01.ItemType_Researchable_Terran_Plant_A_01_C."
+  },
+  "ResourceCanister_Reusable_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Reusable fluid canisters",
+    "note": "Saved actor asset /Game/Items/ResourceCanister_Reusable and its ItemComponent.ItemType ItemTypes/Minables/LiquidCanister.LiquidCanister_C."
+  },
+  "ResourceNugget10b_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Ammonium nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Ammonium.Ammonium_C on all 14 sample actors."
+  },
+  "ResourceNugget11_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Scrap nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Scrap.Scrap_C on all 7 sample actors."
+  },
+  "ResourceNugget13_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Organic nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Organic.Organic_C on all 30 sample actors."
+  },
+  "ResourceNugget14_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Resin nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Resin.Resin_C on all 20 sample actors."
+  },
+  "ResourceNugget4_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Laterite nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Laterite.Laterite_C on all 3 sample actors."
+  },
+  "ResourceNugget7_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Malachite nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Malachite.Malachite_C on all 1 sample actors."
+  },
+  "ResourceNugget8_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Compound nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Compound.Compound_C on all 19 sample actors."
+  },
+  "ResourceNugget9_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Aluminum nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Aluminum.Aluminum_C on all 12 sample actors."
+  },
+  "ResourceNugget9b_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Copper nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Copper.Copper_C on all 20 sample actors."
+  },
+  "ResourceNugget_AluminumAlloy_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Aluminum alloy nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Composites/AluminumAlloy.AluminumAlloy_C on all 2 sample actors."
+  },
+  "ResourceNugget_Carbon_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Carbon nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Carbon.Carbon_C on all 13 sample actors."
+  },
+  "ResourceNugget_Ceramic_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Ceramic nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Ceramic.Ceramic_C on all 19 sample actors."
+  },
+  "ResourceNugget_ExoChip_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "EXO chips",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Collectibles/EXO_Chip_IT.EXO_Chip_IT_C on all 3 sample actors."
+  },
+  "ResourceNugget_Glass_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Glass nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Glass.Glass_C on all 9 sample actors."
+  },
+  "ResourceNugget_Graphite_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Graphite nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Graphite.Graphite_C on all 18 sample actors."
+  },
+  "ResourceNugget_Hematite_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Hematite nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Minables/Hematite.Hematite_C on all 3 sample actors."
+  },
+  "ResourceNugget_Iron_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Iron nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Iron.Iron_C on all 11 sample actors."
+  },
+  "ResourceNugget_Steel_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Steel nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Composites/Steel.Steel_C on all 1 sample actors."
+  },
+  "ResourceNugget_Titanium_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Titanium nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Titanium.Titanium_C on all 1 sample actors."
+  },
+  "ResourceNugget_Tungsten_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Tungsten nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Tungsten.Tungsten_C on all 8 sample actors."
+  },
+  "ResourceNugget_Zinc_C": {
+    "category": "resource_nugget",
+    "confidence": "verified",
+    "label": "Zinc nuggets",
+    "note": "Saved actor-owned ItemComponent.ItemType is /Game/Items/ItemTypes/Intermediates/Zinc.Zinc_C on all 26 sample actors."
+  },
+  "Seed_Tappable_Terran_Tree_a_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Tappable Terran tree seeds",
+    "note": "Saved actor asset /Game/Decorators/Hazards/Seeds/Seed_Tappable_Terran_Tree_a and its ItemComponent.ItemType ItemTypes/Seeds/ItemType_Seed_Tappable_Terran_Tree_a.ItemType_Seed_Tappable_Terran_Tree_a_C."
+  },
+  "ShellSnail_Sylva_C": {
+    "category": "creature",
+    "confidence": "verified",
+    "label": "Sylva galastropods",
+    "note": "Saved actor asset /Game/Items/Snails/ShellSnail_Sylva and its ItemComponent.ItemType Snails/ShellSnail_Sylva_IT.ShellSnail_Sylva_IT_C."
+  },
+  "Shelter_T4_Starter_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Starter shelters",
+    "note": "Saved actor asset /Game/Components_XL/Shelter_T4_Starter and its ItemComponent.ItemType ItemTypes/Components/Shelter_T4_Starter.Shelter_T4_Starter_C."
+  },
+  "Shredder_T2_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Tier 2 shredders",
+    "note": "Saved actor asset /Game/Components_Medium/Shredder_T2 and its ItemComponent.ItemType ItemTypes/Components/Shredder_T2.Shredder_T2_C."
+  },
+  "Skybreaker_C": {
+    "category": "other",
+    "confidence": "verified",
+    "label": "Skybreaker collectibles",
+    "note": "All 166 saved actor-owned ItemComponent.ItemType values end in Skybreaker_IT.Skybreaker_IT_C under Collectibles."
+  },
+  "Small_Wind_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Small wind turbines",
+    "note": "Saved actor asset /Game/Components_Small/Small_Wind and its ItemComponent.ItemType ItemTypes/Components/Wind_Small_.Wind_Small__C."
+  },
+  "Smelter_Large_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Smelting furnaces",
+    "note": "Saved actor asset /Game/Components_Large/Smelter_Large and its ItemComponent.ItemType ItemTypes/Components/Smelter.Smelter_C."
+  },
+  "Solar_Medium_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Medium solar panels",
+    "note": "Saved actor asset /Game/Components_Medium/Solar_Medium and its ItemComponent.ItemType ItemTypes/Components/Solar_Medium.Solar_Medium_C."
+  },
+  "Solar_Small_C": {
+    "category": "power",
+    "confidence": "verified",
+    "label": "Small solar panels",
+    "note": "Saved actor asset /Game/Components_Small/Solar_Small and its ItemComponent.ItemType ItemTypes/Components/Solar_Small.Solar_Small_C."
+  },
+  "StationLandingPad_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Station landing pads",
+    "note": "Saved Exploration/StationLandingPad actor has a LandingPadComponent."
+  },
+  "Storage_Large_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Large storage racks",
+    "note": "Saved actor asset /Game/Components_Large/Storage_Large and its ItemComponent.ItemType ItemTypes/Components/StorageRack_Large.StorageRack_Large_C."
+  },
+  "Storage_Medium_C": {
+    "category": "storage",
+    "confidence": "verified",
+    "label": "Medium storage racks",
+    "note": "Saved actor asset /Game/Components_Medium/Storage_Medium and its ItemComponent.ItemType ItemTypes/Components/StorageRack_Medium.StorageRack_Medium_C."
+  },
+  "TappablePOI_Terran_Forests_a_C": {
+    "category": "harvestable",
+    "confidence": "verified",
+    "label": "Tappable forest plants (Terran)",
+    "note": "Saved asset names Terran forests and includes TappableObjectComponent on sample actors. ItemType is unset, so this is a generic plant label."
+  },
+  "TetherBundle_C": {
+    "category": "tether",
+    "confidence": "verified",
+    "label": "Tether bundles",
+    "note": "Saved actor asset /Game/Items/TetherBundle and its ItemComponent.ItemType ItemTypes/Components/TetherBundle.TetherBundle_C."
+  },
+  "TetherConnection_C": {
+    "category": "tether",
+    "confidence": "verified",
+    "label": "Tether connections",
+    "note": "Descriptive label from saved actor asset /Game/Connectors/TetherConnection."
+  },
+  "TetherPost_C": {
+    "category": "tether",
+    "confidence": "verified",
+    "label": "Tether posts",
+    "note": "Saved TetherPostComponent.Placed distinguishes placed and unplaced actors. The label includes both."
+  },
+  "WorkLight_C": {
+    "category": "tool",
+    "confidence": "verified",
+    "label": "Worklights",
+    "note": "Saved actor asset /Game/Components_Small/WorkLight and its ItemComponent.ItemType ItemTypes/WorkLight.WorkLight_C."
+  },
+  "World_Chesspiece_Bishop02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess bishops",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_Bishop02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_Bishop02_IT.World_Chesspiece_Bishop02_IT_C."
+  },
+  "World_Chesspiece_King02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess kings",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_King02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_King02_IT.World_Chesspiece_King02_IT_C."
+  },
+  "World_Chesspiece_Knight02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess knights",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_Knight02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_Knight02_IT.World_Chesspiece_Knight02_IT_C."
+  },
+  "World_Chesspiece_Pawn02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess pawns",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_Pawn02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_Pawn02_IT.World_Chesspiece_Pawn02_IT_C."
+  },
+  "World_Chesspiece_Queen02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess queens",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_Queen02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_Queen02_IT.World_Chesspiece_Queen02_IT_C."
+  },
+  "World_Chesspiece_Rook02_BP_C": {
+    "category": "decor",
+    "confidence": "verified",
+    "label": "Chess rooks",
+    "note": "Saved actor asset /Game/Components_Small/Chesspieces/World_Chesspiece_Rook02_BP and its ItemComponent.ItemType ItemTypes/Collectibles/World_Chesspiece_Rook02_IT.World_Chesspiece_Rook02_IT_C."
+  },
+  "gate_engine_arm_pole_structure_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Gateway engine arm poles",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Gates/Engines/gate_engine_arm_pole_structure."
+  },
+  "gate_engine_arm_structure_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Gateway engine arms",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Gates/Engines/gate_engine_arm_structure."
+  },
+  "gate_engine_floating_diamond_structure_C": {
+    "category": "poi",
+    "confidence": "verified",
+    "label": "Gateway engine floating diamonds",
+    "note": "Descriptive label from saved actor asset /Game/Scenarios/Gates/Engines/gate_engine_floating_diamond_structure."
+  }
+}

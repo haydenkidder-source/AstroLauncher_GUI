@@ -134,8 +134,8 @@ def heading(title, detail=None):
 def metric_card(name, value, detail):
     frame, layout = panel(4)
     layout.addWidget(label(name, "metricLabel"))
-    layout.addWidget(label(value, "metric") if isinstance(value, str) else value)
-    layout.addWidget(label(detail, "muted"))
+    layout.addWidget(value)
+    layout.addWidget(detail)
     return frame
 
 

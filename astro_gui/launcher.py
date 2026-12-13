@@ -14,6 +14,7 @@ ANSI_COLORS = {
 }
 ANSI_BG = {"47": "#d0d7de", "107": "#ffffff"}
 
+
 def ansi_to_html(line: str) -> str:
     """Convert one line containing ANSI SGR codes into an HTML fragment."""
     out, pos, fg, bg, open_span = [], 0, None, None, False
