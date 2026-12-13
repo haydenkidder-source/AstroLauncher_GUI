@@ -45,6 +45,17 @@ jobs:
           python -m unittest -v $mods 2>&1 | Tee-Object -FilePath test.log
           exit $LASTEXITCODE
 
+      - name: Repeat the Refresh-now save test (it was flaky on Windows)
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          1..6 | ForEach-Object {
+            python -m unittest tests.test_world_page.WorldPageTests.test_refresh_sends_stdin_save_and_clears_when_new_save_arrives
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
       - name: Show failures as annotations
         if: failure()
         shell: pwsh
