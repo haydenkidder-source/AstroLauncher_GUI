@@ -7,7 +7,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
 import stat
-from threading import Thread
+from threading import Event, Thread
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
@@ -19,7 +19,7 @@ SAVE_NAME = re.compile(
     r"(.+)\$c?\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.savegame", re.IGNORECASE,
 )
 QUICK_POLL_MS = 250
-SAVE_REQUEST_TIMEOUT = 30
+SAVE_REQUEST_TIMEOUT = 60
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,46 @@ def _read_save(save_file, parse, results):
     results.put((snapshot, error))
 
 
+def _scan_saves(directory, active, results):
+    newest = preferred = None
+    paths = set()
+    error = None
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if not entry.name.lower().endswith(".savegame"):
+                    continue
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                candidate = _SaveFile(Path(entry.path), info.st_mtime_ns, info.st_size)
+                paths.add(candidate.path)
+                key = candidate.mtime_ns, entry.name
+                if newest is None or key > (newest.mtime_ns, newest.path.name):
+                    newest = candidate
+                match = SAVE_NAME.fullmatch(entry.name)
+                if match and match[1].casefold() == active:
+                    if preferred is None or key > (preferred.mtime_ns, preferred.path.name):
+                        preferred = candidate
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except OSError:
+        error = "Could not scan the world save directory."
+    results.put((preferred or newest, paths, error))
+
+
+def _run_tasks(tasks, stopping):
+    while not stopping.is_set():
+        task = tasks.get()
+        if task is None or stopping.is_set():
+            return
+        function, args = task
+        function(*args)
+
+
 class SaveWatcher(QObject):
     snapshotReady = Signal(object)
     error = Signal(str)
@@ -74,11 +114,16 @@ class SaveWatcher(QObject):
         self._processed = {}
         self._force = False
         self._expected_until = 0
-        self._request_baseline = None
+        self._expected_mtime = 0
         self._folder_error = None
         self._working = False
         self._results = SimpleQueue()
-        self._stopped = False
+        self._scan_results = SimpleQueue()
+        self._scan_pending = False
+        self._tasks = SimpleQueue()
+        self._stopping = Event()
+        Thread(target=_run_tasks, args=(self._tasks, self._stopping),
+               name="AstroSaveWatcher", daemon=True).start()
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._poll)
         self._timer.start(0)
@@ -86,8 +131,10 @@ class SaveWatcher(QObject):
     @Slot()
     def stop(self):
         """Stop polling and discard any result still being parsed."""
-        self._stopped = True
         self._timer.stop()
+        self._stopping.set()
+        self._tasks.put(None)
+        self._get_save_name = None
 
     @Slot()
     def request_refresh(self):
@@ -98,43 +145,14 @@ class SaveWatcher(QObject):
     @Slot()
     def expect_new_save(self):
         """Check quickly for the file created by a launcher save command."""
-        if self._stopped:
+        if self._stopping.is_set():
             return
         self._expected_until = time.monotonic() + SAVE_REQUEST_TIMEOUT
-        try:
-            self._request_baseline, _ = self._find_save()
-        except OSError:
-            self._request_baseline = None
+        self._expected_mtime = time.time_ns()
         self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS))
 
-    def _find_save(self):
-        active = (self._get_save_name() or "").casefold()
-        newest = preferred = None
-        paths = set()
-        with os.scandir(self.directory) as entries:
-            for entry in entries:
-                if not entry.name.lower().endswith(".savegame"):
-                    continue
-                try:
-                    info = entry.stat()
-                except FileNotFoundError:
-                    continue
-                if not stat.S_ISREG(info.st_mode):
-                    continue
-                candidate = _SaveFile(Path(entry.path), info.st_mtime_ns, info.st_size)
-                paths.add(candidate.path)
-                key = candidate.mtime_ns, entry.name
-                if newest is None or key > (newest.mtime_ns, newest.path.name):
-                    newest = candidate
-
-                match = SAVE_NAME.fullmatch(entry.name)
-                if match and match[1].casefold() == active:
-                    if preferred is None or key > (preferred.mtime_ns, preferred.path.name):
-                        preferred = candidate
-        return preferred or newest, paths
-
     def _poll(self):
-        if self._stopped:
+        if self._stopping.is_set():
             return
         snapshot = error = None
         if self._working:
@@ -145,19 +163,26 @@ class SaveWatcher(QObject):
                 pass
 
         now = time.monotonic()
-        scan_error = None
+        if not self._scan_pending and not self._working:
+            active = (self._get_save_name() or "").casefold()
+            self._tasks.put((_scan_saves, (self.directory, active, self._scan_results)))
+            self._scan_pending = True
         try:
-            candidate, paths = self._find_save()
-        except (FileNotFoundError, NotADirectoryError):
-            candidate, paths = None, set()
-        except OSError:
-            candidate, paths = None, self._processed.keys()
-            scan_error = "Could not scan the world save directory."
-        self._processed = {path: version for path, version in self._processed.items() if path in paths}
+            candidate, paths, scan_error = self._scan_results.get_nowait()
+            self._scan_pending = False
+        except Empty:
+            self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS if self._working else 15))
+            if error:
+                self.error.emit(error)
+            if snapshot is not None:
+                self.snapshotReady.emit(snapshot)
+            return
+        if scan_error is None:
+            self._processed = {path: version for path, version in self._processed.items() if path in paths}
         if candidate != self._candidate:
             self._candidate = candidate
             self._stable_since = now
-        if candidate is not None and candidate != self._request_baseline:
+        if self._expected_until and candidate is not None and candidate.mtime_ns >= self._expected_mtime:
             self._expected_until = 0
 
         pending = candidate is not None and (
@@ -167,8 +192,7 @@ class SaveWatcher(QObject):
             self._processed[candidate.path] = candidate
             self._force = False
             self._working = True
-            Thread(target=_read_save, args=(candidate, self._parse, self._results),
-                   daemon=True).start()
+            self._tasks.put((_read_save, (candidate, self._parse, self._results)))
         elif candidate is None and self._force:
             self._force = False
             if scan_error is None:

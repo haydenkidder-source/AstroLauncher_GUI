@@ -104,9 +104,9 @@ class AlertSettingsDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("World alert settings")
-        self.setObjectName("window")
         self.setMinimumWidth(372)
         self.setStyleSheet(
+            "QDialog { background: #161b22; border: 1px solid #30363d; }"
             "QLineEdit { background: #0d1117; border: 1px solid #30363d;"
             " border-radius: 6px; padding: 6px 8px; }"
         )
@@ -433,8 +433,16 @@ class WorldPage(QWidget):
                 if name.endswith(" nuggets"):
                     name = name[:-len(" nuggets")]
                 classes.append(name)
-            rows.append((cluster["planet"], coords, f"{cluster['count']:,}", " · ".join(classes)))
+            rows.append((cluster["planet"], coords, f"{cluster['count']:,}", " · ".join(classes[:2])))
         self.hotspot_table.set_rows(rows)
+        for index, cluster in enumerate(hotspots):
+            self.hotspot_table.item(index, 1).setToolTip(
+                f"{cluster['location']} · {cluster['radius'] / 100:,.1f} m radius"
+            )
+            self.hotspot_table.item(index, 3).setToolTip("\n".join(
+                f"{catalog.get(kind, {}).get('label', kind)} ({count:,})"
+                for kind, count in cluster["top_classes"]
+            ))
 
     def _refresh_age(self):
         if self._read_at is None:

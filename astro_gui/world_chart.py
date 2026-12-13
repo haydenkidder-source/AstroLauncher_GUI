@@ -73,7 +73,7 @@ class TrendChart(QWidget):
             painter.setPen(QColor("#30363d"))
             painter.drawLine(QLineF(plot.left(), y, plot.right(), y))
             painter.setPen(QColor(MUTED))
-            painter.drawText(QRectF(0, y - 7, 32, 14), RIGHT, f"{self.count_max * tick // 4}")
+            painter.drawText(QRectF(0, y - 7, 29, 14), RIGHT, f"{self.count_max * tick // 4}")
             painter.drawText(QRectF(plot.right() + 8, y - 7, 29, 14), LEFT, f"{self.fps_max * tick // 4}")
         if self.timestamps:
             span = self.end - self.start

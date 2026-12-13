@@ -26,6 +26,14 @@ class HotspotTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.assertFalse(is_loose_candidate(actor(kind, category)))
 
+    def test_world_generated_poi_scenery_cannot_become_a_hotspot(self):
+        props = [actor(kind, "debris") for kind in (
+            "Item_ModernPOI_Wrecked_DropshipDoor_C", "ModernPOI_Rover_A-01_Small_C",
+            "OrganicPOI_Terran_Crevasses_C", "TappablePOI_Terran_Forests_a_C",
+        )]
+        self.assertTrue(all(not is_loose_candidate(prop) for prop in props))
+        self.assertEqual(find_hotspots(props + [actor()])["clusters"], [])
+
     def test_clusters_cross_cell_boundaries_in_all_axes_and_stay_on_planet(self):
         inventory = [actor(xyz=(-1, -1, -1)), actor(xyz=(1, 1, 1)), actor(xyz=(5, 5, 5)),
                      actor(xyz=(-1, -1, -1), planet="Tundra"), actor(xyz=(1, 1, 1), planet="Tundra"),

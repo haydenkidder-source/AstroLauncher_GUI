@@ -64,6 +64,7 @@ class WorldHistoryTests(unittest.TestCase):
         self.assertEqual(reopened.series("category:other"), [(NOW - 60, 3), (NOW, 0)])
         self.assertEqual(reopened.series("class:ResourceNugget_Zinc_C"), [(NOW - 60, 0), (NOW, 2)])
         self.assertEqual(reopened.series("mineral:Zinc"), reopened.series("loose_candidates"))
+        self.assertEqual(reopened.series("nuggets"), reopened.series("loose_candidates"))
         self.assertEqual(build_report(world(NOW + 60, 4), latest)["deltas"]["loose_candidates"], 2)
         with self.assertRaises(ValueError):
             reopened.series("nonexistent")
@@ -86,6 +87,10 @@ class WorldHistoryTests(unittest.TestCase):
         for offset, fps, players in ((80, 1, 2), (70, 61, 0), (60, 3.5, 3), (50, None, 1),
                                      (40, 40, None), (30, 25, 1), (20, 50, 2), (10, 15, 1)):
             self.assertTrue(self.history.record_health(health(NOW - offset, fps, players)))
+        self.assertEqual(self.history.series("active_fps", NOW - 70), [
+            (NOW - 70, None), (NOW - 60, None), (NOW - 50, None), (NOW - 40, None),
+            (NOW - 30, 25), (NOW - 20, 50), (NOW - 10, 15),
+        ])
         result = self.history.health_summary(timedelta(seconds=70), fps_below=25)
         self.assertEqual(result, {"samples": 7, "idle_samples": 2, "unknown_samples": 2,
                                   "active_samples": 3, "avg_fps": 30, "min_fps": 15,

@@ -55,9 +55,30 @@ def _write_settings(path, alerts):
 def _read_trends(history):
     since = time.time() - TREND_SECONDS
     return (
-        tuple(history.series(metric, since) for metric in ("loose_candidates", "nuggets", "active_fps")),
+        tuple(_chart_samples(history.series(metric, since))
+              for metric in ("loose_candidates", "nuggets", "active_fps")),
         history.lag_marks(since),
     )
+
+
+def _chart_samples(samples):
+    """Keep extrema and idle gaps when many readings fit in the same plot."""
+    if len(samples) <= 256:
+        return samples
+    stride = (len(samples) + 127) // 128
+    result = []
+    for start in range(0, len(samples), stride):
+        stop = min(len(samples), start + stride)
+        active = [index for index in range(start, stop) if samples[index][1] is not None]
+        idle = next((index for index in range(start, stop) if samples[index][1] is None), None)
+        keep = {start, stop - 1}
+        if active:
+            keep.add(min(active, key=lambda index: samples[index][1]))
+            keep.add(max(active, key=lambda index: samples[index][1]))
+        if idle is not None:
+            keep.add(idle)
+        result.extend(samples[index] for index in sorted(keep))
+    return result
 
 
 class WorldPageData:

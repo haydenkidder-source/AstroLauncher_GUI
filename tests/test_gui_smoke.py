@@ -17,6 +17,7 @@ except ImportError:
 
 from astro_gui.main_window import MainWindow
 from astro_gui.procstats import psutil
+from astro_gui.world.history import WorldHistory
 
 
 FAKE_LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "fake_launcher.py"
@@ -119,6 +120,8 @@ class TestGuiSmoke(unittest.TestCase):
         self.wait_for(lambda: window.snapshot.launcher_status == "starting", "starting API snapshot")
         self.wait_for(lambda: window.status == "ready" and window.snapshot.launcher_status == "ready",
                       "running API snapshot")
+        history = WorldHistory(window.save_watcher.server_folder)
+        self.wait_for(lambda: bool(history.series("players_in_game")), "recorded API health sample")
         self.assertEqual(window.server_name.text(), "Demo Server")
         self.assertEqual(window.rcon_status.caption.text(), "RCON ready")
         self.assertTrue(window.update_badge.isVisible())

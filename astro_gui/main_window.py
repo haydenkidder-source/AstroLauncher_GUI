@@ -547,11 +547,10 @@ class MainWindow(QMainWindow):
         """Queue a save command on the GUI-owned launcher process."""
         command = b"save\n"
         if (self.proc is None or self.save_watcher is None or self._stop_requested
-                or self.proc.state() != QProcess.ProcessState.Running
-                or self.proc.write(command) != len(command)):
+                or self.proc.state() != QProcess.ProcessState.Running):
             return False
         self.save_watcher.expect_new_save()
-        return True
+        return self.proc.write(command) == len(command)
 
     def start(self):
         if self.proc is not None or self._closing:

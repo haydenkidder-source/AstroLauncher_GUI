@@ -1,0 +1,217 @@
+"""Exercise the real World page offscreen with synthetic local saves."""
+
+import gc
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+import time
+import unittest
+import weakref
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+try:
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QLabel
+except ImportError:
+    raise unittest.SkipTest("PySide6 is not importable")
+
+from astro_gui.main_window import MainWindow
+from astro_gui.world.history import WorldHistory
+
+
+FAKE_LAUNCHER = Path(__file__).resolve().parents[1] / "tools" / "fake_launcher.py"
+
+
+def parse_fixture(path):
+    payload = path.read_bytes()
+    if payload == b"bad":
+        raise ValueError("synthetic read failure")
+    nuggets = int(payload) if payload.isdigit() else 3
+    inventory = [
+        {"class": "ResourceNugget_Zinc_C", "category": "resource_nugget",
+         "planet": "Sylva", "x": 12000 + index, "y": -8000, "z": 3600}
+        for index in range(nuggets)
+    ]
+    return {"tether_count": nuggets * 2, "actor_count": nuggets}, inventory, 0
+
+
+class WorldPageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setStyle("Fusion")
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.save_dir = self.root / "Astro" / "Saved" / "SaveGames"
+        self.save_dir.mkdir(parents=True)
+
+    def open_window(self, *, parse=parse_fixture, folder=None, launcher_args=(), cleanup=True):
+        window = MainWindow(str(self.root if folder is None else folder),
+                            launcher_script=str(FAKE_LAUNCHER),
+                            launcher_args=launcher_args, world_parse=parse)
+        if cleanup:
+            self.addCleanup(self.close_window, window)
+        window.show()
+        window.nav.button(3).click()
+        return window
+
+    def close_window(self, window):
+        window.close()
+        self.wait_for(lambda: not window.isVisible(), "window shutdown")
+
+    def wait_for(self, predicate, description, timeout=8):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            if time.monotonic() >= deadline:
+                self.fail(f"Timed out waiting for {description}")
+            QTest.qWait(15)
+
+    def write_save(self, payload, name="Fixture.savegame"):
+        (self.save_dir / name).write_bytes(payload)
+
+    def test_static_folder_empty_live_deltas_and_read_failure(self):
+        window = self.open_window()
+        page = window.world_page
+        self.assertEqual([window.nav.button(index).text() for index in range(5)],
+                         ["Overview", "Console", "Players", "World", "Settings"])
+        for index in (2, 4):
+            self.assertIn("Coming soon", [item.text() for item in window.pages.widget(index).findChildren(QLabel)])
+        self.assertEqual(page.subtitle.text(), "No save read yet")
+        self.assertTrue(page.waiting.isVisible())
+        self.assertTrue(page.refresh_button.isEnabled())
+        self.assertIn("no ready launcher", page.refresh_button.toolTip())
+        self.assertIsNone(window.proc)
+
+        self.write_save(b"2")
+        page.refresh_button.click()
+        self.wait_for(lambda: page.report is not None, "the first world report")
+        self.assertFalse(page.waiting.isVisible())
+        self.assertEqual(page.loose_table.item(0, 1).text(), "2")
+        self.assertEqual(page.loose_table.item(0, 2).text(), "—")
+        self.assertEqual(page.hotspot_table.item(0, 0).text(), "Sylva")
+        self.assertEqual(page.hotspot_table.item(0, 1).text(), "X 120 · Y −80 · Z 36")
+        self.assertEqual(page.hotspot_table.item(0, 2).text(), "2")
+        self.assertEqual(page.hotspot_table.item(0, 3).text(), "Zinc")
+        self.assertRegex(page.subtitle.text(), r"Last save read \d\d:\d\d \(0 min ago\) · \d\.\d s parse")
+
+        # This read is discovered by the watcher without a manual refresh.
+        self.write_save(b"5", "Later.savegame")
+        self.wait_for(lambda: page.tether_value.text() == "10", "the next world report", timeout=10)
+        self.assertEqual(page.loose_table.item(0, 2).text(), "+3")
+        self.assertEqual(page.mineral_table.item(0, 2).text(), "+3")
+        self.assertEqual(page.tether_delta.text(), "+6 vs previous read")
+
+        self.write_save(b"bad", "Later.savegame")
+        page.refresh_button.click()
+        self.wait_for(page.warning.isVisible, "the read warning")
+        self.assertEqual(page.warning.text(), "Save could not be read · Showing the last successful read")
+        self.assertEqual(page.loose_table.item(0, 1).text(), "5")
+        self.assertEqual(page.hotspot_table.item(0, 2).text(), "5")
+
+        self.write_save(b"4", "Later.savegame")
+        page.refresh_button.click()
+        self.wait_for(lambda: page.tether_value.text() == "8", "recovery from a corrupt save")
+        self.assertFalse(page.warning.isVisible())
+        self.assertEqual(page.loose_table.item(0, 2).text(), "-1")
+
+    def test_refresh_sends_stdin_save_and_clears_when_new_save_arrives(self):
+        (self.root / "Launcher.ini").write_text(
+            "[AstroLauncher]\nDisableWebServer=true\n", encoding="utf-8",
+        )
+        self.write_save(b"2")
+        window = self.open_window(launcher_args=("--no-api", "--save-dir", str(self.save_dir)))
+        page = window.world_page
+        window.start()
+        self.wait_for(lambda: window.status == "ready" and page.report is not None, "fake launcher")
+        self.assertIn("Ask the launcher to save", page.refresh_button.toolTip())
+        page.refresh_button.click()
+        self.assertEqual(page.refresh_button.text(), "Saving...")
+        self.assertFalse(page.refresh_button.isEnabled())
+        self.wait_for(lambda: "GUI requested a save" in window.console.toPlainText(), "stdin save command")
+        self.assertEqual(page.refresh_button.text(), "Saving...")
+        self.wait_for(lambda: page.refresh_button.text() == "Refresh now", "save button to clear")
+        self.wait_for(lambda: page.report["save_file"].startswith("MY BASE$"), "new launcher save")
+        self.assertEqual(page.mineral_table.item(0, 1).text(), "3")
+        self.assertTrue(page.refresh_button.isEnabled())
+
+    def test_history_marks_and_alerts_survive_two_window_lifecycles(self):
+        self.write_save(b"4")
+        first = self.open_window(cleanup=False)
+        page = first.world_page
+        try:
+            self.wait_for(lambda: bool(page.chart.series[0]), "world history point")
+            self.assertEqual(page.alerts.caption.text(), "Alerts off")
+            self.assertTrue(first.world_badge.isHidden())
+            page.mark_button.click()
+            self.wait_for(lambda: len(page.chart.marks) == 1, "the lag mark on the chart")
+            history = WorldHistory(self.root)
+            self.assertEqual(history.lag_marks(0), page.chart.marks)
+
+            page.settings_button.click()
+            dialog = page.settings_dialog
+            dialog.switch.click()
+            dialog.thresholds["loose_candidates"].setText("3")
+            dialog.thresholds["nuggets"].setText("4")
+            dialog.save.click()
+            self.wait_for(lambda: not dialog.isVisible(), "saved settings")
+            self.assertEqual(page.alerts.caption.text(), "Alerts on · 1 triggered")
+            self.assertTrue(first.world_badge.isVisible())
+            self.assertIn("1 world alert triggered", first.description.text())
+            config = json.loads((history.path.parent / "settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["world_alerts"], {"enabled": True, "loose_candidates": 3, "nuggets": 4})
+        finally:
+            worker = page.data._thread
+            self.close_window(first)
+            self.assertFalse(first.save_watcher._timer.isActive())
+            self.assertFalse(page.age_timer.isActive())
+            self.assertFalse(page.results_timer.isActive())
+        worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        first_ref = weakref.ref(first)
+        del first, page, dialog
+        gc.collect()
+        self.assertIsNone(first_ref())
+
+        entered = Event()
+        release = Event()
+
+        def hold_first_live_read(path):
+            entered.set()
+            if not release.wait(8):
+                raise ValueError("test did not release parser")
+            return parse_fixture(path)
+
+        second = self.open_window(parse=hold_first_live_read)
+        self.addCleanup(release.set)
+        page = second.world_page
+        self.wait_for(lambda: "from history" in page.subtitle.text(), "restored historic counts")
+        self.assertIsNone(second.world_snapshot)
+        self.assertEqual(page.mineral_table.item(0, 1).text(), "4")
+        self.assertEqual(page.hotspot_detail.text(), "Updates after the next read")
+        self.assertEqual(page.chart.marks, history.lag_marks(0))
+        self.assertEqual(page.alerts.caption.text(), "Alerts on · 1 triggered")
+        self.wait_for(entered.is_set, "second window parse worker")
+
+        page.settings_button.click()
+        dialog = page.settings_dialog
+        self.assertTrue(dialog.switch.isChecked())
+        dialog.switch.click()
+        dialog.save.click()
+        self.wait_for(lambda: page.alerts.caption.text() == "Alerts off", "alerts toggled off")
+        self.assertTrue(second.world_badge.isHidden())
+        self.assertNotIn("world alert", second.description.text())
+        release.set()
+        self.wait_for(lambda: "from history" not in page.subtitle.text(), "first live read after reopen")
+        self.assertEqual(page.hotspot_table.rowCount(), 1)
+
+    def test_refresh_and_mark_are_disabled_without_a_server_folder(self):
+        window = self.open_window(folder=self.root / "unavailable")
+        self.assertIsNone(window.save_watcher)
+        self.assertFalse(window.world_page.refresh_button.isEnabled())
+        self.assertFalse(window.world_page.mark_button.isEnabled())

@@ -66,6 +66,15 @@ class LoadReportTests(unittest.TestCase):
         self.assertIsNone(empty["deltas"]["tether_count"])
         self.assertEqual(empty["top_hotspots"], [])
 
+    def test_scenery_stays_in_inventory_but_is_excluded_from_loose_counts(self):
+        scenery = item("Item_ModernPOI_Wrecked_DropshipDoor_C", "debris")
+        debris = item("Debris_Base_01_C", "debris")
+        report = load_report.build_report(snapshot([scenery, debris]))
+        self.assertEqual(report["category_counts"], {"debris": 2})
+        self.assertEqual(report["loose_candidates"]["by_category"], {"Debris": 1})
+        self.assertEqual(report["loose_candidates"]["total"], 1)
+        self.assertEqual(report["top_hotspots"], [])
+
     def test_only_configured_and_available_thresholds_trigger(self):
         zinc = item("ResourceNugget_Zinc_C", "resource_nugget")
         after = snapshot([zinc, zinc], tethers=None)
