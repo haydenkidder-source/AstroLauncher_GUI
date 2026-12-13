@@ -105,14 +105,16 @@ class TestLauncherStopCommand(unittest.TestCase):
 
 
 try:
+    from PySide6.QtCore import QTimer
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMessageBox
 except ImportError:
     QTest = None
 
 if QTest is not None:
     from astro_gui import main_window
     from astro_gui.main_window import MainWindow
+    from PySide6.QtCore import QProcess
 
 
 @unittest.skipIf(QTest is None, "PySide6 is not importable")
@@ -128,7 +130,7 @@ class TestGuiStopEscalation(unittest.TestCase):
                 self.fail(f"Timed out waiting for {description}\n{self.window.console.toPlainText()}")
             QTest.qWait(20)
 
-    def make_window(self, *launcher_args, signal_delay=6000, kill_delay=20000):
+    def make_window(self, *launcher_args, signal_delay=6000, kill_delay=20000, **window_options):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -138,9 +140,13 @@ class TestGuiStopEscalation(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.window = MainWindow(str(root), launcher_script=str(FAKE_LAUNCHER),
-                                 launcher_args=("--no-api", *launcher_args))
+                                 launcher_args=("--no-api", *launcher_args), **window_options)
         self.addCleanup(self.close_window)
         return self.window
+
+    def prompt_enabled(self):
+        """Show the real close prompt, which the offscreen platform normally skips."""
+        return mock.patch.object(main_window, "HEADLESS_PLATFORMS", ())
 
     def close_window(self):
         self.window.close()
@@ -216,14 +222,136 @@ class TestGuiStopEscalation(unittest.TestCase):
         self.assertEqual(text.count("Launcher exited (code 0)."), 2)
 
     def test_closing_while_stopping_leaves_no_active_timers(self):
-        window = self.make_window("--ignore-stop-command", "--ignore-signals")
+        window = self.make_window("--ignore-stop-command", "--ignore-signals",
+                                  signal_delay=300, kill_delay=1500)
         self.start_ready(window)
         window.stop()
         self.assertTrue(window.signal_timer.isActive())
-        window.close()
+        with self.prompt_enabled(), mock.patch.object(QMessageBox, "exec") as prompt:
+            window.close()  # a stop is already under way: no second question
+        prompt.assert_not_called()
         self.wait_for(lambda: window.proc is None, "window shutdown")
         self.assertFalse(window.signal_timer.isActive())
         self.assertFalse(window.kill_timer.isActive())
+        self.assertIn("Launcher did not exit in time; force killing.", window.console.toPlainText())
+
+
+@unittest.skipIf(QTest is None, "PySide6 is not importable")
+class TestGuiCloseWhileRunning(TestGuiStopEscalation):
+    """Closing the window stops a running server gracefully, after asking."""
+
+    # Inherit only the helpers; the stop tests above already ran in their own class.
+    test_stop_command_stops_the_launcher_without_fallbacks = None
+    test_signal_fallback_engages_when_stop_command_is_ignored = None
+    test_force_kill_is_last_when_command_and_signal_are_ignored = None
+    test_stop_while_the_launcher_is_still_starting = None
+    test_restart_cycles_use_the_stop_command = None
+    test_closing_while_stopping_leaves_no_active_timers = None
+
+    def answer_prompt(self, button_text, seen):
+        def click():
+            box = QApplication.activeModalWidget()
+            if not isinstance(box, QMessageBox):
+                QTimer.singleShot(20, click)
+                return
+            seen.append((box.text(), box.defaultButton().text(),
+                         sorted(button.text() for button in box.buttons())))
+            next(button for button in box.buttons() if button.text() == button_text).click()
+
+        QTimer.singleShot(50, click)
+
+    def test_confirmed_close_stops_the_server_with_a_save_then_closes(self):
+        window = self.make_window()
+        window.show()
+        self.start_ready(window)
+        seen = []
+        self.answer_prompt("Stop and close", seen)
+        with self.prompt_enabled():
+            self.assertFalse(window.close())  # not yet: the launcher must save and exit first
+        self.assertEqual(seen, [(
+            "The server is running. Closing the GUI will stop it, saving first. "
+            "Stop the server and close?", "Cancel", ["Cancel", "Stop and close"])])
+        self.assertTrue(window.isVisible())
+        self.assertEqual(window.status, "stopping")
+        self.wait_for(lambda: window.proc is None and not window.isVisible(), "graceful close")
+        text = window.console.toPlainText()
+        self.assertIn("GUI requested a stop", text)
+        self.assertIn("Kill Server: Launcher shutting down via GUI", text)
+        self.assertIn("Saving MY BASE.", text)
+        self.assertIn("Launcher exited (code 0).", text)
+        self.assertNotIn("sending a stop signal", text)
+        self.assertNotIn("force killing", text)
+        self.assertFalse(window.signal_timer.isActive())
+        self.assertFalse(window.kill_timer.isActive())
+
+    def test_cancelled_close_changes_nothing(self):
+        window = self.make_window()
+        window.show()
+        self.start_ready(window)
+        proc = window.proc
+        seen = []
+        self.answer_prompt("Cancel", seen)
+        with self.prompt_enabled():
+            self.assertFalse(window.close())
+        self.assertEqual(len(seen), 1)
+        QTest.qWait(500)
+        self.assertTrue(window.isVisible())
+        self.assertIs(window.proc, proc)
+        self.assertEqual(proc.state(), QProcess.ProcessState.Running)
+        self.assertEqual(window.status, "ready")
+        self.assertFalse(window._closing)
+        self.assertFalse(window.signal_timer.isActive())
+        self.assertFalse(window.kill_timer.isActive())
+        self.assertNotIn("GUI requested a stop", window.console.toPlainText())
+        # The window still works: a later close can be confirmed.
+        self.answer_prompt("Stop and close", seen)
+        with self.prompt_enabled():
+            window.close()
+        self.wait_for(lambda: window.proc is None and not window.isVisible(), "close after cancel")
+        self.assertIn("Kill Server: Launcher shutting down via GUI", window.console.toPlainText())
+
+    def test_close_with_no_launcher_running_does_not_ask(self):
+        window = self.make_window()
+        window.show()
+        with self.prompt_enabled(), mock.patch.object(QMessageBox, "exec") as prompt:
+            self.assertTrue(window.close())
+        prompt.assert_not_called()
+        self.assertFalse(window.isVisible())
+        self.assertNotIn("Stopping launcher", window.console.toPlainText())
+
+    def test_confirm_close_false_stops_gracefully_without_asking(self):
+        window = self.make_window(confirm_close=False)
+        window.show()
+        self.start_ready(window)
+        with self.prompt_enabled(), mock.patch.object(QMessageBox, "exec") as prompt:
+            window.close()
+        prompt.assert_not_called()
+        self.wait_for(lambda: window.proc is None and not window.isVisible(), "unprompted close")
+        self.assertIn("Kill Server: Launcher shutting down via GUI", window.console.toPlainText())
+
+    def test_confirmed_close_during_startup_stops_without_force_kill(self):
+        window = self.make_window()
+        window.show()
+        window.start()
+        window.close()  # offscreen: the prompt is skipped and counts as confirmed
+        self.wait_for(lambda: window.proc is None and not window.isVisible(), "close during startup")
+        text = window.console.toPlainText()
+        self.assertNotIn("force killing", text)
+        self.assertNotIn("Server ready!", text)
+
+    def test_confirmed_close_still_force_kills_a_launcher_that_ignores_every_stop(self):
+        window = self.make_window("--ignore-stop-command", "--ignore-signals",
+                                  signal_delay=300, kill_delay=1500)
+        window.show()
+        self.start_ready(window)
+        seen = []
+        self.answer_prompt("Stop and close", seen)
+        with self.prompt_enabled():
+            window.close()
+        self.wait_for(lambda: window.proc is None and not window.isVisible(), "forced close")
+        text = window.console.toPlainText()
+        self.assertLess(text.index("sending a stop signal"), text.index("force killing"))
+        self.assertNotIn("Kill Server", text)
 
 
 if __name__ == "__main__":
