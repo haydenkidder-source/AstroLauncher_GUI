@@ -177,6 +177,7 @@ class WorldPage(QWidget):
     def __init__(self):
         super().__init__()
         self.data = None
+        self._stopping_data = None
         self.report = None
         self.settings = DEFAULT_ALERTS.copy()
         self.alert_count = 0
@@ -304,7 +305,8 @@ class WorldPage(QWidget):
         self.chart.set_trends(([], [], []), [])
         self._show_counts(None)
         if folder is not None:
-            self.data = WorldPageData(folder)
+            self.data = WorldPageData(folder, self._stopping_data)
+            self._stopping_data = None
             self.results_timer.start()
 
     def _stop_data(self):
@@ -313,12 +315,16 @@ class WorldPage(QWidget):
             self.settings_dialog.reject()
         if self.data is not None:
             self.data.stop()
+            self._stopping_data = self.data
             self.data = None
 
     def stop(self):
         self.age_timer.stop()
         self.save_timer.stop()
         self._stop_data()
+
+    def writes_pending(self):
+        return self._stopping_data is not None and self._stopping_data.is_running()
 
     def record_snapshot(self, snapshot):
         if self.data is not None:

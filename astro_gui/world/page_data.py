@@ -84,12 +84,15 @@ def _chart_samples(samples):
 class WorldPageData:
     """Serialize work per folder and deliver plain Python results to the GUI."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, previous=None):
         self.results = SimpleQueue()
         self._requests = SimpleQueue()
         self._stopping = Event()
-        self._thread = Thread(target=self._run, args=(folder,), name="AstroWorldHistory")
+        self._thread = Thread(target=self._run, args=(folder, previous), name="AstroWorldHistory")
         self._thread.start()
+
+    def is_running(self):
+        return self._thread.is_alive()
 
     def submit(self, action, value=None):
         self._requests.put((action, value))
@@ -99,7 +102,9 @@ class WorldPageData:
         self._stopping.set()
         self.submit("stop")
 
-    def _run(self, folder):
+    def _run(self, folder, previous):
+        if previous is not None:
+            previous._thread.join()
         settings_path = folder / "AstroLauncherGUI" / "settings.json"
         history = None
         report = previous = None
@@ -119,7 +124,7 @@ class WorldPageData:
             if action == "read_error":
                 self.results.put(("read_error", None))
                 continue
-            if action in ("health", "trends") and self._stopping.is_set():
+            if action == "trends" and self._stopping.is_set():
                 continue
             if action == "snapshot":
                 try:
@@ -141,7 +146,8 @@ class WorldPageData:
                         continue
                     elif action == "mark":
                         history.mark_lag()
-                    self.results.put(("trends", _read_trends(history)))
+                    if not self._stopping.is_set():
+                        self.results.put(("trends", _read_trends(history)))
             except _STORAGE_ERRORS:
                 if action == "settings":
                     self.results.put(("settings_error", None))

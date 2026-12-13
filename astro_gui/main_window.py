@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
         self.stats_timer.timeout.connect(self._sample_process)
         self.api_results_timer = QTimer(self, interval=100)
         self.api_results_timer.timeout.connect(self._drain_api_results)
+        self.close_timer = QTimer(self, singleShot=True, interval=20)
+        self.close_timer.timeout.connect(self.close)
 
         self._build_window(server_path, ini)
         self._refresh_status()
@@ -526,10 +528,11 @@ class MainWindow(QMainWindow):
 
     def _update_world_controls(self):
         available = self.save_watcher is not None and not self._closing
-        self.world_page.set_refresh_mode(available, available and self.status == "ready")
+        can_save = self.status == "ready" and self._can_request_save()
+        self.world_page.set_refresh_mode(available, can_save)
 
     def _refresh_world_now(self):
-        if self.save_watcher is None:
+        if self.save_watcher is None or self._closing:
             return
         requested_at = time.time()
         if self.status == "ready" and self.request_save():
@@ -542,15 +545,18 @@ class MainWindow(QMainWindow):
         if self.save_watcher is not None:
             self.save_watcher.request_refresh()
 
+    def _can_request_save(self):
+        return (not self._closing and self.proc is not None and self.save_watcher is not None
+                and not self._stop_requested and self.proc.state() == QProcess.ProcessState.Running)
+
     @Slot(result=bool)
     def request_save(self):
         """Queue a save command on the GUI-owned launcher process."""
         command = b"save\n"
-        if (self.proc is None or self.save_watcher is None or self._stop_requested
-                or self.proc.state() != QProcess.ProcessState.Running):
+        if not self._can_request_save() or self.proc.write(command) != len(command):
             return False
         self.save_watcher.expect_new_save()
-        return self.proc.write(command) == len(command)
+        return True
 
     def start(self):
         if self.proc is not None or self._closing:
@@ -738,9 +744,16 @@ class MainWindow(QMainWindow):
             if self.save_watcher is not None:
                 self.save_watcher.stop()
             self.world_page.stop()
+            self._update_world_controls()
+            if self.proc is not None:
+                self.proc.kill()
         if self.proc is not None:
             # Finish closing from the process callback, without waiting on Qt's thread.
             event.ignore()
-            self.proc.kill()
+        elif self.world_page.writes_pending():
+            # Let queued SQLite and settings writes finish before the window closes.
+            event.ignore()
+            self.close_timer.start()
         else:
+            self.close_timer.stop()
             event.accept()

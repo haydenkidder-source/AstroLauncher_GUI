@@ -75,7 +75,10 @@ class TestAPIClient(unittest.TestCase):
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        try:
+            self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        except PermissionError as exc:
+            self.skipTest(f"Loopback sockets are blocked: {exc}")
         self.addCleanup(self.server.server_close)
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01})

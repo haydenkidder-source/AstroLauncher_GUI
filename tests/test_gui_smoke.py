@@ -47,7 +47,12 @@ class TestGuiSaveControl(unittest.TestCase):
             str(root), launcher_script=str(FAKE_LAUNCHER),
             launcher_args=("--no-api", "--save-dir", str(save_dir)),
         )
-        self.addCleanup(window.close)
+        def close_window():
+            window.close()
+            self.wait_for(lambda: window.proc is None and not window.world_page.writes_pending(),
+                          "window shutdown")
+
+        self.addCleanup(close_window)
         snapshots = []
         window.world_snapshot_ready.connect(snapshots.append)
         self.assertFalse(window.request_save())
@@ -92,8 +97,12 @@ class TestGuiSmoke(unittest.TestCase):
         self.window = MainWindow(
             tempdir.name, launcher_script=str(FAKE_LAUNCHER), launcher_args=("--port", str(port)),
         )
-        self.addCleanup(self.window.close)
+        self.addCleanup(self.close_window)
         self.window.show()
+
+    def close_window(self):
+        self.window.close()
+        self.wait_for(lambda: not self.window.isVisible(), "window shutdown")
 
     def wait_for(self, predicate, description, timeout=8):
         deadline = time.monotonic() + timeout

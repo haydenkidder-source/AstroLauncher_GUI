@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import time
 import unittest
+from unittest.mock import patch
 import weakref
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -140,6 +141,13 @@ class WorldPageTests(unittest.TestCase):
         self.assertEqual(page.mineral_table.item(0, 1).text(), "3")
         self.assertTrue(page.refresh_button.isEnabled())
 
+        with patch.object(window, "request_save", return_value=True), \
+                patch("astro_gui.world_page.SAVE_TIMEOUT_MS", 100):
+            page.refresh_button.click()
+            self.assertEqual(page.refresh_button.text(), "Saving...")
+            self.wait_for(lambda: page.refresh_button.text() == "Refresh now", "save timeout")
+            self.assertTrue(page.refresh_button.isEnabled())
+
     def test_history_marks_and_alerts_survive_two_window_lifecycles(self):
         self.write_save(b"4")
         first = self.open_window(cleanup=False)
@@ -165,14 +173,34 @@ class WorldPageTests(unittest.TestCase):
             self.assertIn("1 world alert triggered", first.description.text())
             config = json.loads((history.path.parent / "settings.json").read_text(encoding="utf-8"))
             self.assertEqual(config["world_alerts"], {"enabled": True, "loose_candidates": 3, "nuggets": 4})
+
+            mark_started = Event()
+            release_mark = Event()
+            original_mark = WorldHistory.mark_lag
+
+            def mark_during_close(store):
+                mark_started.set()
+                if not release_mark.wait(5):
+                    raise ValueError("test did not release history writer")
+                return original_mark(store)
+
+            with patch.object(WorldHistory, "mark_lag", mark_during_close):
+                page.mark_button.click()
+                try:
+                    self.wait_for(mark_started.is_set, "pending lag mark")
+                    self.assertFalse(first.close())
+                    self.assertTrue(first.isVisible())
+                finally:
+                    release_mark.set()
+                self.wait_for(lambda: not first.isVisible(), "lag mark to finish before close")
+            self.assertEqual(len(history.lag_marks(0)), 2)
         finally:
-            worker = page.data._thread
             self.close_window(first)
             self.assertFalse(first.save_watcher._timer.isActive())
             self.assertFalse(page.age_timer.isActive())
             self.assertFalse(page.results_timer.isActive())
-        worker.join(timeout=2)
-        self.assertFalse(worker.is_alive())
+            self.assertFalse(first.close_timer.isActive())
+            self.assertFalse(page.writes_pending())
         first_ref = weakref.ref(first)
         del first, page, dialog
         gc.collect()
