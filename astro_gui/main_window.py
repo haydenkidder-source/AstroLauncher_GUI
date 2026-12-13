@@ -391,8 +391,13 @@ class MainWindow(QMainWindow):
         if players != self._players:
             populate_players(self.players_table, players)
             self._players = players
-        self.players_table.setVisible(bool(players))
-        self.player_empty.setVisible(not players)
+        self._fit_player_table()
+        if players:  # hide before show: the page must never need both at once
+            self.player_empty.hide()
+            self.players_table.show()
+        else:
+            self.players_table.hide()
+            self.player_empty.show()
         self.player_empty.detail.setText(
             "No players are known to the server yet." if self.status == "ready" and snapshot.reachable
             else "Player data will appear when the server is running."

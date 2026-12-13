@@ -36,7 +36,7 @@ def utc(ts):
     return datetime.fromtimestamp(ts, timezone.utc)
 
 
-def world(ts=NOW, *, name="test.savegame", size=500, mtime_ns=None):
+def world(ts=NOW, *, name="test.savegame", size=500, mtime_ns=100):
     inventory = [{"class": "ResourceNugget_Zinc_C", "category": "resource_nugget"}] * 2
     return WorldSnapshot(name, ts - 1, size, utc(ts), 0.1,
                          {"actor_count": 2, "tether_count": 2}, inventory, 0, mtime_ns=mtime_ns)
@@ -141,7 +141,7 @@ class WorkerSurvivalTests(unittest.TestCase):
     def test_refreshing_an_unchanged_save_shows_the_report_without_a_new_row(self):
         self.next_result("initial")
         for offset in (0, 30):
-            self.data.submit("snapshot", world(time.time() + offset, mtime_ns=77))
+            self.data.submit("snapshot", world(time.time() + offset))
             self.assertEqual(self.next_result("report")[0]["total_actors"], 2)
             self.next_result("trends")
         self.assertEqual(WorldHistory(self.root).snapshot_count(), 1)
