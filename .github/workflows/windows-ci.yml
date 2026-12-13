@@ -36,6 +36,12 @@ jobs:
       - name: Launcher starts
         run: python AstroLauncher.py --help
 
+      - name: Layout diagnostics (which widget sets the minimum window width)
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tools/layout_diag.py
+
       - name: Unit tests
         shell: pwsh
         env:

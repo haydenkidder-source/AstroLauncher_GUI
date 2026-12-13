@@ -27,8 +27,8 @@ from .world.watcher import SaveWatcher
 from .world_page import ALERT_COLOR, WorldPage
 
 IS_WINDOWS = os.name == "nt"
-STOP_SIGNAL_DELAY_MS = 15000  # fall back to a console signal if the stdin stop is ignored
-STOP_TIMEOUT_MS = 45000
+STOP_SIGNAL_DELAY_MS = 40000  # fall back to a console signal if the stdin stop is ignored
+STOP_TIMEOUT_MS = 75000
 MAX_LOG_BLOCKS = 5000
 STALE_POLLS = 3  # consecutive failed polls before the last good snapshot is dropped
 STALE_SECONDS = 5.0  # ... or this long without a successful poll
@@ -515,7 +515,7 @@ class MainWindow(QMainWindow):
         return program, [*args, "--stdin-control"], cwd, ini
 
     def _refresh_web_settings(self):
-        if self.proc is None:
+        if self.proc is None and not self._closing:
             _, _, cwd, ini = self._launcher_invocation()
             self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
             self._watch_saves(cwd)

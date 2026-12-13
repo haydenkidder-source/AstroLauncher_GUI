@@ -47,7 +47,8 @@ class WorldHistoryTests(unittest.TestCase):
         self.history = WorldHistory(self.root)
 
     def test_open_reopen_and_query_counts(self):
-        self.assertEqual(self.history.path, self.root / "AstroLauncherGUI" / "history.sqlite")
+        self.assertEqual(self.history.path.resolve(),
+                         (self.root / "AstroLauncherGUI" / "history.sqlite").resolve())
         self.assertTrue(self.history.path.is_file())
         self.assertIsNone(self.history.latest_snapshot())
         self.assertEqual(self.history.series("total_actors"), [])

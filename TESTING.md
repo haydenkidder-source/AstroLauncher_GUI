@@ -34,7 +34,7 @@ Your server folder is remembered for next time. The launcher uses the same `Laun
    - **Refresh now** asks the server to save (only when it is running and ready) and then reads the newest save file; with the server stopped it just re-reads the newest file on disk.
    - **Mark lag now** adds a dashed line to the chart.
    - Loose-item numbers are **estimates** from the save file. Please check whether the number rises when you arrive on a new planet and drops after you put items into storage.
-6. **Close the window while the server runs:** it should ask whether to stop the server and close. Choosing "Stop and close" saves and stops the server and exits. Cancel keeps everything running.
+6. **Close the window while the server runs** (use the GUI window's own close button; closing the black console window behind it ends everything immediately, the same as with the stock launcher): it should ask whether to stop the server and close. Choosing "Stop and close" saves and stops the server and exits. Cancel keeps everything running.
 7. Players and Settings pages are placeholders ("Coming soon") in this build.
 
 Your data: the World history is kept in `D:\AstroneerServer\AstroLauncherGUI\history.sqlite`. The World page and its alerts stay on this PC (alerts are off by default). The launcher itself still talks to the Astroneer/PlayFab services as the stock launcher does.

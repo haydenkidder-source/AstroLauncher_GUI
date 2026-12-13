@@ -12,7 +12,11 @@ import signal
 import subprocess
 import sys
 import threading
+from contextlib import suppress
 from ctypes import wintypes
+
+
+GUI_DISCONNECT_BREAK_DELAY = 45
 
 
 def _make_job(kernel):
@@ -114,42 +118,74 @@ def send_break(child):
     os.kill(child.pid, event)
 
 
+def _log_relay_message(message):
+    with suppress(OSError, ValueError):  # The GUI may also have closed its stderr pipe.
+        print(message, file=sys.stderr, flush=True)
+
+
 def relay_line(line, child_stdin, break_launcher):
     """Forward one GUI command line: "q" becomes a console break, anything else is stdin."""
     if line == b"q\n":
         try:
             break_launcher()
         except OSError as exc:  # e.g. no shared console in the fallback; stdin relay goes on
-            print(f"[GUI] Could not send a stop signal to the launcher: {exc}",
-                  file=sys.stderr, flush=True)
+            _log_relay_message(f"[GUI] Could not send a stop signal to the launcher: {exc}")
     else:
         child_stdin.write(line)
 
 
-def relay_commands(child, commands):
-    """Relay command lines from the GUI to the launcher until either side closes."""
+def _stop_after_gui_disconnect(child):
+    if child.poll() is not None:
+        return
+
+    def break_if_running():
+        if child.poll() is None:
+            with suppress(OSError):
+                send_break(child)
+
+    _log_relay_message("[GUI] Lost the GUI connection; asking the launcher to stop")
+    # Keep the deadline independent of the stdin write in case the child stops reading.
+    timer = threading.Timer(GUI_DISCONNECT_BREAK_DELAY, break_if_running)
+    timer.daemon = True
+    timer.start()
+    with suppress(OSError, ValueError):
+        child.stdin.write(b"stop\n")
+
+
+def relay_commands(child, commands, *, stop_on_eof=False):
+    """Relay GUI commands and optionally request shutdown when the input reaches EOF."""
+    stdin_broken = False
     try:
         for line in commands:
             if child.poll() is not None:
                 break
-            relay_line(line, child.stdin, lambda: send_break(child))
+            if stdin_broken and line != b"q\n":
+                continue
+            try:
+                relay_line(line, child.stdin, lambda: send_break(child))
+            except (OSError, ValueError) as exc:
+                stdin_broken = True
+                if child.poll() is None:
+                    _log_relay_message(f"[GUI] Could not relay launcher input: {exc}")
+        else:
+            if stop_on_eof:
+                _stop_after_gui_disconnect(child)
     except OSError as exc:
         if child.poll() is None:
-            print(f"[GUI] Could not relay launcher input: {exc}", file=sys.stderr, flush=True)
+            _log_relay_message(f"[GUI] Could not relay launcher input: {exc}")
     finally:
-        try:
+        with suppress(OSError, ValueError):
             child.stdin.close()
-        except OSError:
-            pass
 
 
 def _relay_stdin(child):
     try:
         with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
-            relay_commands(child, commands)
+            relay_commands(child, commands, stop_on_eof=True)
     except (OSError, ValueError) as exc:  # no usable stdin to read GUI commands from
-        print(f"[GUI] Could not read launcher input: {exc}", file=sys.stderr, flush=True)
-        child.stdin.close()
+        _log_relay_message(f"[GUI] Could not read launcher input: {exc}")
+        with suppress(OSError, ValueError):
+            child.stdin.close()
 
 
 def run(command):

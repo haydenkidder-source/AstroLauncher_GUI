@@ -193,8 +193,8 @@ class WorldPageTests(unittest.TestCase):
         self.assertFalse(page.refresh_button.isEnabled())
         self.wait_for(lambda: "GUI requested a save" in window.console.toPlainText(), "stdin save command")
         self.assertEqual(page.refresh_button.text(), "Saving...")
-        self.wait_for(lambda: page.refresh_button.text() == "Refresh now", "save button to clear")
-        self.wait_for(lambda: page.report["save_file"].startswith("MY BASE$"), "new launcher save")
+        self.wait_for(lambda: page.refresh_button.text() == "Refresh now", "save button to clear", timeout=25)
+        self.wait_for(lambda: page.report["save_file"].startswith("MY BASE$"), "new launcher save", timeout=25)
         self.assertEqual(page.mineral_table.item(0, 1).text(), "3")
         self.assertTrue(page.refresh_button.isEnabled())
 

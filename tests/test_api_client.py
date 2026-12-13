@@ -1,6 +1,7 @@
 """Exercise the launcher API client against a loopback HTTP server."""
 
 import json
+import os
 import socket
 import threading
 import time
@@ -140,7 +141,9 @@ class TestAPIClient(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             snapshot = fetch_snapshot(sock.getsockname()[1])
         self.assertFalse(snapshot.reachable)
-        self.assertEqual(snapshot.error, "Connection refused")
+        # Windows retries a refused loopback connection for ~2 s, longer than the client timeout
+        accepted = ("Connection refused", "Request timed out") if os.name == "nt" else ("Connection refused",)
+        self.assertIn(snapshot.error, accepted)
 
     def test_invalid_json(self) -> None:
         self.body = b"{incomplete"
