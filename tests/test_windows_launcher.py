@@ -82,13 +82,70 @@ class TestRelayCommands(unittest.TestCase):
         self.assertEqual(child.stdin.lines, [])
         self.assertTrue(child.stdin.closed)
 
-    def test_a_broken_pipe_is_reported_while_the_child_runs(self):
-        child = SimpleNamespace(stdin=FakeStdin(fail=True), poll=lambda: None)
+    def test_a_failed_write_is_reported_once_and_q_still_sends_a_break(self):
+        for error in (BrokenPipeError("broken pipe"), ValueError("closed pipe")):
+            with self.subTest(error=type(error).__name__):
+                child = SimpleNamespace(stdin=FakeStdin(), poll=lambda: None)
+                err = io.StringIO()
+                with mock.patch.object(child.stdin, "write", side_effect=error) as write, \
+                        mock.patch.object(windows_launcher, "send_break") as send_break, \
+                        redirect_stderr(err):
+                    windows_launcher.relay_commands(child, [b"save\n", b"stop\n", b"q\n", b"save\n"])
+                write.assert_called_once_with(b"save\n")
+                send_break.assert_called_once_with(child)
+                self.assertEqual(err.getvalue().splitlines(),
+                                 [f"[GUI] Could not relay launcher input: {error}"])
+                self.assertTrue(child.stdin.closed)
+
+    def test_gui_eof_writes_one_stop_and_schedules_one_break(self):
+        child = SimpleNamespace(stdin=FakeStdin(), poll=lambda: None)
         err = io.StringIO()
-        with redirect_stderr(err):
-            windows_launcher.relay_commands(child, iter([b"stop\n"]))
-        self.assertIn("Could not relay launcher input", err.getvalue())
+        with mock.patch.object(windows_launcher.threading, "Timer") as timer, \
+                mock.patch.object(windows_launcher, "send_break") as send_break, \
+                redirect_stderr(err):
+            windows_launcher.relay_commands(child, [b"save\n"], stop_on_eof=True)
+            self.assertEqual(child.stdin.lines, [b"save\n", b"stop\n"])
+            self.assertTrue(child.stdin.closed)
+            timer.assert_called_once_with(45, mock.ANY)
+            self.assertIs(timer.return_value.daemon, True)
+            timer.return_value.start.assert_called_once_with()
+            send_break.assert_not_called()
+            timer.call_args.args[1]()
+            send_break.assert_called_once_with(child)
+        self.assertEqual(err.getvalue().splitlines(),
+                         ["[GUI] Lost the GUI connection; asking the launcher to stop"])
+
+    def test_gui_eof_skips_shutdown_when_the_launcher_already_exited(self):
+        child = SimpleNamespace(stdin=FakeStdin(), poll=lambda: 0)
+        err = io.StringIO()
+        with mock.patch.object(windows_launcher.threading, "Timer") as timer, redirect_stderr(err):
+            windows_launcher.relay_commands(child, [], stop_on_eof=True)
+        timer.assert_not_called()
+        self.assertEqual(child.stdin.lines, [])
+        self.assertEqual(err.getvalue(), "")
         self.assertTrue(child.stdin.closed)
+
+    def test_gui_eof_skips_the_break_when_the_launcher_exits_during_the_delay(self):
+        child = SimpleNamespace(stdin=FakeStdin(), poll=mock.Mock(return_value=None))
+        with mock.patch.object(windows_launcher.threading, "Timer") as timer, \
+                mock.patch.object(windows_launcher, "send_break") as send_break, \
+                redirect_stderr(io.StringIO()):
+            windows_launcher.relay_commands(child, [], stop_on_eof=True)
+            child.poll.return_value = 0
+            timer.call_args.args[1]()
+        send_break.assert_not_called()
+
+    def test_gui_eof_ignores_a_broken_stop_pipe_and_a_failed_break(self):
+        child = SimpleNamespace(stdin=FakeStdin(fail=True), poll=lambda: None)
+        err = mock.Mock()
+        err.write.side_effect = BrokenPipeError
+        with mock.patch.object(windows_launcher.threading, "Timer") as timer, \
+                mock.patch.object(windows_launcher, "send_break", side_effect=OSError) as send_break, \
+                redirect_stderr(err):
+            windows_launcher.relay_commands(child, [], stop_on_eof=True)
+            timer.call_args.args[1]()
+        self.assertTrue(child.stdin.closed)
+        send_break.assert_called_once_with(child)
 
 
 class TestStartLauncher(unittest.TestCase):
@@ -174,6 +231,12 @@ class TestHelperProcess(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertIn(b"child got save", result.stdout)
         self.assertIn(b"child got stop", result.stdout)
+
+    def test_gui_eof_stops_the_launcher(self):
+        result = self.run_helper(b"")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn(b"child got stop", result.stdout)
+        self.assertIn(b"[GUI] Lost the GUI connection; asking the launcher to stop", result.stderr)
 
     @unittest.skipIf(os.name == "nt", "the fallback only runs here when ctypes.WinDLL is missing")
     def test_helper_falls_back_when_no_windows_console_is_available(self):
