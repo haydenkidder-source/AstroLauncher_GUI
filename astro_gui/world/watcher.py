@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -41,11 +42,12 @@ def _read_save(save_file, parse, results):
             error = f"{save_file.path.name} exceeds the 256 MiB save limit."
         elif save_file.matches_disk():
             start = time.monotonic()
-            summary, inventory, warnings = parse(save_file.path)
+            summary, inventory, warnings, *estimate = parse(save_file.path)
             if save_file.matches_disk():
                 snapshot = WorldSnapshot(
                     save_file.path.name, save_file.mtime_ns / 1e9, save_file.size_bytes,
                     datetime.now(timezone.utc), time.monotonic() - start, summary, inventory, warnings,
+                    attachment=estimate[0] if estimate else None, mtime_ns=save_file.mtime_ns,
                 )
     except FileNotFoundError:
         error = f"{save_file.path.name} disappeared while being read."
@@ -99,14 +101,14 @@ class SaveWatcher(QObject):
     snapshotReady = Signal(object)
     error = Signal(str)
 
-    def __init__(self, server_folder, get_save_name=lambda: None, *, parse=parse_world,
+    def __init__(self, server_folder, get_save_name=lambda: None, *, parse=None, classifier=None,
                  poll_interval_ms=5000, stable_ms=2000, parent=None):
         """Start watching. The injected parser accepts a Path and runs in a worker."""
         super().__init__(parent)
         self.server_folder = Path(server_folder)
         self.directory = self.server_folder / "Astro" / "Saved" / "SaveGames"
         self._get_save_name = get_save_name
-        self._parse = parse
+        self._parse = partial(parse_world, classifier=classifier) if parse is None else parse
         self._poll_interval_ms = poll_interval_ms
         self._stable_seconds = stable_ms / 1000
         self._candidate = None

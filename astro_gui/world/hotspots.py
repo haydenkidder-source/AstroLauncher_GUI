@@ -48,7 +48,7 @@ def loose_candidate_group(kind, category):
     return _CANDIDATE_CATEGORIES.get(category) or _EXTRA_CANDIDATE_CLASSES.get(kind)
 
 
-def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2):
+def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2, classified=False):
     """Group candidates linked by gaps of at most cell_size on the same planet.
 
     The grid, centre and radius use Unreal centimetres. The 50 m default is a
@@ -56,7 +56,8 @@ def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2):
     of nearby actors can span several cells. The radius reaches the furthest
     member from the arithmetic centre. Candidates with missing or unusable
     locations still count toward unmapped_candidates. Isolated points are
-    omitted by default.
+    omitted by default. With classified=True, inventory contains only actors
+    classified as loose and no additional class filter is applied.
     """
     if not math.isfinite(cell_size) or cell_size <= 0:
         raise ValueError("cell_size must be positive and finite")
@@ -67,7 +68,7 @@ def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2):
     points = []
     unmapped = 0
     for item in inventory:
-        if not is_loose_candidate(item):
+        if not classified and not is_loose_candidate(item):
             continue
         planet = item.get("planet")
         position = tuple(item.get(axis) for axis in "xyz")
@@ -99,7 +100,7 @@ def find_hotspots(inventory, cell_size=DEFAULT_CELL_SIZE, *, min_count=2):
 
     clusters.sort(key=lambda cluster: (-cluster["count"], cluster["planet"], cluster["centre"]))
     return {"clusters": clusters, "unmapped_candidates": unmapped,
-            "attachment_information_available": ATTACHMENT_INFORMATION_AVAILABLE}
+            "attachment_information_available": classified}
 
 
 def _describe_cluster(points, members):

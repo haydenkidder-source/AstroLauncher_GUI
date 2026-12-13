@@ -102,16 +102,20 @@ class LoadReportTests(unittest.TestCase):
         self.assertNotIn("private save contents", output.getvalue())
 
     @unittest.skipUnless(SAMPLE.is_file(), "local crew.savegame sample is unavailable")
-    def test_local_sample_report_matches_inventory_and_builds_in_under_five_seconds(self):
+    def test_local_sample_report_matches_inventory_and_builds_in_under_four_seconds(self):
         start = time.monotonic()
         world = load_report.read_snapshot(SAMPLE)
         report = load_report.build_report(world)
-        self.assertLess(time.monotonic() - start, 5)
+        self.assertLess(time.monotonic() - start, 4)
         self.assertEqual(report["total_actors"], len(world.inventory))
         self.assertEqual(report["category_counts"], Counter(row["category"] for row in world.inventory))
         self.assertEqual(report["class_counts"], Counter(row["class"] for row in world.inventory))
         loose = report["loose_candidates"]
         self.assertEqual(loose["total"], sum(loose["by_class"].values()))
-        self.assertEqual(sum(loose["by_mineral"].values()), report["category_counts"]["resource_nugget"])
+        self.assertEqual(loose["total"], 159)
+        self.assertEqual(load_report.nugget_total(loose), 53)
+        self.assertEqual(report["unknown_state_count"], 66)
+        self.assertEqual(sum(counts.get("stored", 0)
+                             for counts in report["attachment_counts"]["nuggets_by_mineral"].values()), 187)
         self.assertEqual(report["tether_count"], world.summary["tether_count"])
         self.assertTrue(report["top_hotspots"])
