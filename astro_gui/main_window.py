@@ -652,11 +652,15 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self.restart_pending = False
-        self.restart_timer.stop()
+        self._session += 1  # drop any snapshot a worker thread is about to deliver
+        for timer in (self.restart_timer, self.kill_timer, self.poll_timer, self.stats_timer):
+            timer.stop()
+        if self._poller is not None:
+            self._poller.stop()
+            self._poller = None
         if self.save_watcher is not None:
+            # stop polling; the window owns the watcher and Qt deletes it with the window
             self.save_watcher.stop()
-            self.save_watcher.deleteLater()
-            self.save_watcher = None
         if self.proc is not None:
             self.proc.kill()
             self.proc.waitForFinished(3000)
