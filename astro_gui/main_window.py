@@ -30,6 +30,8 @@ IS_WINDOWS = os.name == "nt"
 STOP_SIGNAL_DELAY_MS = 15000  # fall back to a console signal if the stdin stop is ignored
 STOP_TIMEOUT_MS = 45000
 MAX_LOG_BLOCKS = 5000
+STALE_POLLS = 3  # consecutive failed polls before the last good snapshot is dropped
+STALE_SECONDS = 5.0  # ... or this long without a successful poll
 HEADLESS_PLATFORMS = ("offscreen", "minimal")  # no user can answer the close prompt there
 CLOSE_PROMPT = ("The server is running. Closing the GUI will stop it, saving first. "
                 "Stop the server and close?")
@@ -104,6 +106,10 @@ class MainWindow(QMainWindow):
         self._launcher_executable = None
         self._players = []
         self._overview_description = ""
+        self._last_good = None  # (session, snapshot, time) of the newest successful poll
+        self._poll_failures = 0
+        self._stale = False
+        self._exit_note = ""
 
         self.kill_timer = QTimer(self, singleShot=True)
         self.kill_timer.timeout.connect(self.force_kill)
@@ -362,7 +368,9 @@ class MainWindow(QMainWindow):
         self.rail_name.setText(self._server_name)
         self.update_badge.setVisible(snapshot.has_update)
 
-        if self._web_disabled:
+        if self._exit_note and not running:
+            description = self._exit_note
+        elif self._web_disabled:
             description = "Live stats unavailable: launcher web server is disabled"
         elif snapshot.reachable:
             description = (
@@ -370,10 +378,12 @@ class MainWindow(QMainWindow):
                 f"Owner {snapshot.owner_name or '—'}  ·  "
                 f"Build {snapshot.build or snapshot.server_version or '—'}"
             )
+            if self._stale:
+                description += " (stale)"
         elif running:
             description = "Waiting for launcher web server..."
         else:
-            description = "Launcher API unreachable"
+            description = "Launcher not running"
         self._overview_description = description
         self._update_overview_subtitle(self.world_page.alert_count)
 
@@ -402,7 +412,6 @@ class MainWindow(QMainWindow):
             "No players are known to the server yet." if self.status == "ready" and snapshot.reachable
             else "Player data will appear when the server is running."
         )
-        self._fit_player_table()
         self._refresh_metrics()
 
     def _show_world_alerts(self, count):
@@ -581,6 +590,7 @@ class MainWindow(QMainWindow):
         self._watch_saves(cwd)
 
         self._session += 1
+        self._exit_note = ""
         self._stop_requested = False
         self._log_status = "starting"
         self._buffer = ""
@@ -644,10 +654,34 @@ class MainWindow(QMainWindow):
     def _receive_snapshot(self, session, snapshot):
         if session != self._session or self.proc is None or self._closing:
             return
-        self.snapshot = snapshot
         self.world_page.record_health(snapshot)
+        self.snapshot = self._held_snapshot(session, snapshot)
         self._refresh_status()
         self._refresh_overview()
+
+    def _held_snapshot(self, session, snapshot):
+        """Keep showing the last good poll through brief failures, marked stale.
+
+        One slow reply must not blank the Overview. The data is dropped after
+        STALE_POLLS failures in a row or STALE_SECONDS without a success. A stopped
+        launcher never reaches here: that comes from the process, not from polling.
+        """
+        now = time.monotonic()
+        if snapshot.reachable:
+            self._last_good = (session, snapshot, now)
+            self._poll_failures = 0
+            self._stale = False
+            return snapshot
+        good = self._last_good
+        if good is not None and good[0] == session:
+            self._poll_failures += 1
+            if self._poll_failures < STALE_POLLS and now - good[2] < STALE_SECONDS:
+                self._stale = True
+                return good[1]
+        self._last_good = None
+        self._poll_failures = 0
+        self._stale = False
+        return snapshot
 
     def _sample_process(self):
         if self.proc is None or self.proc.state() != QProcess.ProcessState.Running:
@@ -732,6 +766,8 @@ class MainWindow(QMainWindow):
             self.append_line(self._buffer)
         self._buffer = ""
         self.system_message(f"Launcher exited (code {code}).")
+        if code != 0 and not self._stop_requested:
+            self._exit_note = f"Launcher exited with code {code} — see Console"
         self._reset_session()
         if self._closing:
             self.close()
@@ -743,6 +779,7 @@ class MainWindow(QMainWindow):
         if error == QProcess.ProcessError.FailedToStart:
             self.system_message(f"Failed to start launcher: {self.proc.errorString()}")
             self.restart_pending = False
+            self._exit_note = "Launcher failed to start — see Console"
             self._reset_session()
             if self._closing:
                 self.close()
