@@ -1,4 +1,11 @@
-"""Local SQLite history for one server. Stored timestamps are UTC Unix seconds."""
+"""Local SQLite history for one server, with UTC Unix timestamps.
+
+Save reads record aggregate actor counts, including attachment states by
+category, nugget mineral, and planet, plus classifier confidence. Backfilled
+reads use the save's timestamp and carry a flag. Trending estimated loose
+counts tests whether they spike on arrival at a planet and drop as items
+move into storage. Health samples and lag marks provide timing context.
+"""
 
 from bisect import bisect_left
 from collections import Counter
@@ -36,6 +43,11 @@ CREATE TABLE IF NOT EXISTS lag_marks (
 _COUNT_FIELDS = ("category_counts", "class_counts", "loose_candidates")
 _WORLD_METRICS = ("total_actors", "size_bytes", "tether_count", "parse_seconds")
 _HEALTH_METRICS = ("avg_fps", "players_in_game", "players_known")
+_SNAPSHOT_COLUMNS = {
+    "attachment_counts_json": "TEXT",
+    "save_mtime_ns": "INTEGER",
+    "backfilled": "INTEGER NOT NULL DEFAULT 0",
+}
 
 
 class WorldHistory:
@@ -54,6 +66,15 @@ class WorldHistory:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            connection.execute("BEGIN IMMEDIATE")
+            existing = {row["name"] for row in connection.execute("PRAGMA table_info(world_snapshots)")}
+            for name, definition in _SNAPSHOT_COLUMNS.items():
+                if name not in existing:
+                    connection.execute(f"ALTER TABLE world_snapshots ADD COLUMN {name} {definition}")
+            connection.execute(
+                """CREATE INDEX IF NOT EXISTS world_snapshots_source
+                   ON world_snapshots (save_file COLLATE NOCASE, save_mtime_ns)"""
+            )
             self._prune_health(connection, time.time())
 
     @contextmanager
@@ -63,21 +84,58 @@ class WorldHistory:
             with connection:
                 yield connection
 
-    def record_world_snapshot(self, snapshot, *, counts=None):
-        """Record aggregate counts at WorldSnapshot.parsed_at and return the row ID."""
+    def record_world_snapshot(self, snapshot, *, counts=None, historical_at=None):
+        """Record aggregate counts, deduplicating imported files, and return the row ID."""
         if counts is None:
             counts = snapshot_counts(snapshot)
         payloads = [json.dumps(counts[key], ensure_ascii=False) for key in _COUNT_FIELDS]
+        estimate = counts.get("attachment_counts")
+        estimate_json = json.dumps(estimate, ensure_ascii=False) if estimate is not None else None
+        mtime_ns = snapshot.mtime_ns if snapshot.mtime_ns is not None else round(snapshot.mtime * 1e9)
+        backfilled = historical_at is not None
+        timestamp = historical_at if backfilled else snapshot.parsed_at
         with self._connect() as connection:
+            if backfilled:
+                connection.execute("BEGIN IMMEDIATE")
+                stored = connection.execute(
+                    """SELECT id FROM world_snapshots
+                       WHERE save_file = ? COLLATE NOCASE AND save_mtime_ns = ?""",
+                    (counts["save_file"], mtime_ns),
+                ).fetchone()
+                if stored is not None:
+                    return stored["id"]
             cursor = connection.execute(
                 """INSERT INTO world_snapshots
                    (ts, save_file, size_bytes, total_actors, category_counts_json,
-                    class_counts_json, loose_candidates_json, tether_count, parse_seconds)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (snapshot.parsed_at.timestamp(), counts["save_file"], counts["size_bytes"],
-                 counts["total_actors"], *payloads, counts["tether_count"], counts["parse_seconds"]),
+                    class_counts_json, loose_candidates_json, tether_count, parse_seconds,
+                    attachment_counts_json, save_mtime_ns, backfilled)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (timestamp.timestamp(), counts["save_file"], counts["size_bytes"],
+                 counts["total_actors"], *payloads, counts["tether_count"], counts["parse_seconds"],
+                 estimate_json, mtime_ns, backfilled),
             )
             return cursor.lastrowid
+
+    def snapshot_count(self):
+        with self._connect() as connection:
+            return connection.execute("SELECT COUNT(*) FROM world_snapshots").fetchone()[0]
+
+    def recorded_sources(self):
+        """Return known file versions. Databases from Layout B lack older mtimes."""
+        with self._connect() as connection:
+            return {(name.casefold(), mtime) for name, mtime in connection.execute(
+                "SELECT DISTINCT save_file, save_mtime_ns FROM world_snapshots WHERE save_mtime_ns IS NOT NULL"
+            )}
+
+    def trend_start(self, since, minimum_points):
+        """Widen the default window when the last few saves span a longer period."""
+        with self._connect() as connection:
+            earliest = connection.execute(
+                """SELECT MIN(ts) FROM
+                   (SELECT ts FROM world_snapshots ORDER BY ts DESC, id DESC LIMIT ?)""",
+                (minimum_points,),
+            ).fetchone()[0]
+        return min(earliest, since) if earliest is not None else since
 
     def record_health(self, snapshot):
         """Record reachable ServerSnapshot telemetry if ten seconds from any stored sample."""
@@ -120,6 +178,11 @@ class WorldHistory:
                 for field in _COUNT_FIELDS:
                     counts[field] = json.loads(counts.pop(field + "_json"))
                 counts["loose_candidates"] = restore_loose_counts(counts["loose_candidates"])
+                payload = counts.pop("attachment_counts_json")
+                estimate = json.loads(payload) if payload is not None else None
+                counts["attachment_counts"] = estimate
+                counts["attachment_information_available"] = estimate is not None
+                counts["unknown_state_count"] = estimate["by_state"]["unknown"] if estimate is not None else None
                 result.append(counts)
         return result
 
@@ -135,9 +198,10 @@ class WorldHistory:
 
         Metrics include total_actors, tether_count, size_bytes, parse_seconds,
         loose_candidates, nuggets, category:<name>, class:<name>,
-        mineral:<verified name>, avg_fps, active_fps, players_in_game, and
-        players_known. Missing count keys give zero. active_fps leaves gaps for
-        idle or unknown samples. avg_fps shows raw telemetry.
+        mineral:<verified name>, loose_total, loose_nuggets, loose_planet:<name>,
+        avg_fps, active_fps, players_in_game, and players_known. Missing count
+        keys give zero. Estimated metrics leave gaps when classification is
+        unavailable. active_fps leaves gaps for idle or unknown samples.
         """
         start = since.timestamp() if isinstance(since, datetime) else since
         if start is None:
@@ -158,6 +222,12 @@ class WorldHistory:
                     f"SELECT ts, {metric} FROM world_snapshots WHERE ts >= ? ORDER BY ts, id", (start,))]
 
             group, sep, name = metric.partition(":")
+            if metric in ("loose_total", "loose_nuggets") or (group == "loose_planet" and sep and name):
+                rows = connection.execute(
+                    """SELECT ts, attachment_counts_json FROM world_snapshots
+                       WHERE ts >= ? ORDER BY ts, id""", (start,),
+                )
+                return [(ts, _loose_value(data, metric, name)) for ts, data in rows]
             if sep and name and group in ("category", "class"):
                 column = group + "_counts_json"
                 rows = connection.execute(
@@ -185,7 +255,8 @@ class WorldHistory:
             connection.execute("BEGIN")
             marks = [row[0] for row in connection.execute("SELECT ts FROM lag_marks")]
             rows = connection.execute(
-                "SELECT ts, category_counts_json, class_counts_json FROM world_snapshots ORDER BY ts, id"
+                """SELECT ts, category_counts_json, class_counts_json, attachment_counts_json
+                   FROM world_snapshots ORDER BY ts, id"""
             ).fetchall()
 
         times = [row[0] for row in rows]
@@ -193,7 +264,7 @@ class WorldHistory:
         baseline_size = len(rows) - len(matches)
         result = {"status": "ok", "lag_marks": len(marks), "snapshot_count": len(rows),
                   "lag_samples": sum(matches.values()), "lag_snapshot_count": len(matches),
-                  "baseline_samples": baseline_size, "categories": {}, "classes": {}}
+                  "baseline_samples": baseline_size, "categories": {}, "classes": {}, "loose_total": None}
         if len(marks) < 2 or len(rows) < 5:
             result.update(status="not enough data", reason="At least two lag marks and five snapshots are required.")
         elif not baseline_size:
@@ -201,6 +272,20 @@ class WorldHistory:
         else:
             result["categories"] = _compare_counts(rows, 1, matches, len(marks), baseline_size)
             result["classes"] = _compare_counts(rows, 2, matches, len(marks), baseline_size)
+            lag, baseline = [], []
+            for index, row in enumerate(rows):
+                loose = _loose_value(row["attachment_counts_json"], "loose_total")
+                if loose is None:
+                    continue
+                weight = matches.get(index)
+                if weight is None:
+                    baseline.append(loose)
+                else:
+                    lag.extend([loose] * weight)
+            if lag and baseline:
+                result["loose_total"] = {"lag_average": sum(lag) / len(lag),
+                                         "baseline_average": sum(baseline) / len(baseline),
+                                         "lag_samples": len(lag), "baseline_samples": len(baseline)}
         return result
 
     def health_summary(self, window=3600, *, fps_below=None):
@@ -261,6 +346,17 @@ def _nearest_index(times, mark):
     if insert_at == len(times) or mark - earlier <= times[insert_at] - mark:
         return bisect_left(times, earlier)
     return insert_at
+
+
+def _loose_value(data, metric, planet=None):
+    if data is None:
+        return None
+    estimate = json.loads(data)
+    if metric == "loose_total":
+        return estimate["by_state"]["loose"]
+    if metric == "loose_nuggets":
+        return sum(counts.get("loose", 0) for counts in estimate["nuggets_by_mineral"].values())
+    return estimate["by_planet"].get(planet, {}).get("loose", 0)
 
 
 def _compare_counts(rows, column, matches, lag_size, baseline_size):

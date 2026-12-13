@@ -2,13 +2,21 @@
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import stat
+import time
 from typing import Optional
 
 from . import actors, astro_save, attachment
 
 
 MAX_SAVE_BYTES = 256 * 1024 * 1024
+SAVE_NAME = re.compile(
+    r"(.+)\$c?(\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2})\.savegame", re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +37,67 @@ class WorldSnapshot:
     warning_count: int
     attachment: Optional[AttachmentEstimate] = None
     mtime_ns: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class SaveFile:
+    path: Path
+    mtime_ns: int
+    size_bytes: int
+
+    @property
+    def version(self):
+        return self.path.name.casefold(), self.mtime_ns
+
+    @property
+    def family(self):
+        stem = self.path.stem
+        return (stem.rpartition("$")[0] or stem).casefold()
+
+    def saved_at(self):
+        match = SAVE_NAME.fullmatch(self.path.name)
+        if match:
+            try:
+                # The timestamp in a save name is local to the server.
+                return datetime.strptime(match[2], "%Y.%m.%d-%H.%M.%S").astimezone(timezone.utc)
+            except (ValueError, OverflowError, OSError):
+                pass
+        return datetime.fromtimestamp(self.mtime_ns / 1e9, timezone.utc)
+
+    def matches_disk(self):
+        info = self.path.stat()
+        return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns == self.mtime_ns
+                and info.st_size == self.size_bytes)
+
+    def read(self, parse):
+        if not self.matches_disk():
+            return None
+        start = time.monotonic()
+        summary, inventory, warnings, *estimate = parse(self.path)
+        if not self.matches_disk():
+            return None
+        return WorldSnapshot(
+            self.path.name, self.mtime_ns / 1e9, self.size_bytes,
+            datetime.now(timezone.utc), time.monotonic() - start, summary, inventory, warnings,
+            attachment=estimate[0] if estimate else None, mtime_ns=self.mtime_ns,
+        )
+
+
+def scan_save_files(directory):
+    """Yield regular save file versions from a single directory."""
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if not entry.name.lower().endswith(".savegame"):
+                    continue
+                try:
+                    info = entry.stat()
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    yield SaveFile(Path(entry.path), info.st_mtime_ns, info.st_size)
+    except (FileNotFoundError, NotADirectoryError):
+        pass
 
 
 def mineral_name(kind):

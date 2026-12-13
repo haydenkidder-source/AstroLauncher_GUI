@@ -15,7 +15,8 @@ import subprocess
 import sys
 import time
 import zipfile
-from threading import Thread
+import _thread
+from threading import Lock, Thread
 
 import psutil
 from packaging import version
@@ -199,6 +200,11 @@ class AstroLauncher():
                  stdin_control=False):
         try:
             AstroLogging.setup_logging()
+            # GUI stop request state; must exist before the stdin thread starts
+            self._gui_stop_lock = Lock()
+            self._gui_stop_requested = False
+            self._gui_stop_reason_used = False
+            self._gui_stop_ready = False  # True once signal_handler is installed
             if stdin_control and sys.stdin is not None:
                 Thread(target=self.read_stdin_commands, daemon=True).start()
             self.launcherINI = launcherINI
@@ -299,6 +305,8 @@ class AstroLauncher():
                 return
 
             self.check_for_server_update()
+            if self._stopped_before_server_start():
+                return
 
             self.DedicatedServer = AstroDedicatedServer(
                 self.astroPath, self)
@@ -316,6 +324,8 @@ class AstroLauncher():
             if not self.launcherConfig.DisableNetworkCheck:
                 AstroLogging.logPrint("Checking the network configuration..")
                 self.check_network_config()
+            if self._stopped_before_server_start():
+                return
 
             self.save_reporting()
 
@@ -353,12 +363,52 @@ class AstroLauncher():
         try:
             with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
                 for line in commands:
-                    if line.strip() == b"save":
-                        self.request_gui_save()
-                    else:
-                        AstroLogging.logPrint("Ignoring unknown stdin command", "debug")
+                    command = line.strip()
+                    try:
+                        if command == b"save":
+                            self.request_gui_save()
+                        elif command == b"stop":
+                            self.request_gui_stop()
+                        else:
+                            AstroLogging.logPrint("Ignoring unknown stdin command", "debug")
+                    except Exception:
+                        # one bad command must not end the control channel
+                        pass
         except (OSError, ValueError):
             AstroLogging.logPrint("Launcher stdin is unavailable", "debug")
+
+    def request_gui_stop(self):
+        """Handle the GUI "stop" command like a Ctrl+C, once.
+
+        The shutdown itself runs in the main thread through signal_handler (via
+        interrupt_main), so it cannot race server_loop and this thread never blocks.
+        Before signal_handler is installed the request is only recorded;
+        start_server and the startup checkpoints act on it.
+        """
+        AstroLogging.logPrint("GUI requested a stop")
+        with self._gui_stop_lock:
+            if self._gui_stop_requested:
+                AstroLogging.logPrint("GUI stop already in progress", "debug")
+                return
+            self._gui_stop_requested = True
+            ready = self._gui_stop_ready
+        if ready:
+            try:
+                _thread.interrupt_main()
+            except Exception:
+                pass
+
+    def _stopped_before_server_start(self):
+        if not self._gui_stop_requested:
+            return False
+        AstroLogging.logPrint("Stop requested before the server started; exiting")
+        return True
+
+    def _gui_stop_reason(self):
+        with self._gui_stop_lock:
+            via_gui = self._gui_stop_requested and not self._gui_stop_reason_used
+            self._gui_stop_reason_used = self._gui_stop_reason_used or via_gui
+        return "GUI" if via_gui else "signal"
 
     def request_gui_save(self):
         AstroLogging.logPrint("GUI requested a save")
@@ -677,7 +727,7 @@ class AstroLauncher():
     # pylint: disable=unused-argument
     def signal_handler(self, sig, frame):
         self.DedicatedServer.kill_server(
-            reason="Launcher shutting down via signal", save=True)
+            reason=f"Launcher shutting down via {self._gui_stop_reason()}", save=True)
 
     def start_server(self, firstLaunch=False):
         """
@@ -691,6 +741,13 @@ class AstroLauncher():
             if hasattr(signal, "SIGBREAK"):
                 # used by AstroLauncherGUI for a graceful stop on Windows
                 signal.signal(signal.SIGBREAK, self.signal_handler)
+            with self._gui_stop_lock:
+                self._gui_stop_ready = True
+                stop_pending = self._gui_stop_requested
+            if stop_pending:
+                # the GUI asked for a stop while the launcher was still starting
+                self.signal_handler(None, None)
+                return False
         else:
             self.check_for_server_update(serverStart=True)
             self.check_for_launcher_update(serverStart=True)

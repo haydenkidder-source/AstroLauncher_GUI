@@ -1,59 +1,43 @@
 """Poll the local save directory and parse stable files off the Qt thread."""
 
-from dataclasses import dataclass
-from datetime import datetime, timezone
 from functools import partial
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
-import re
 import stat
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from .snapshot import MAX_SAVE_BYTES, WorldSnapshot, parse_world
+from .backfill import BACKFILL_ENABLED, backfill_history
+from .snapshot import MAX_SAVE_BYTES, SAVE_NAME, SaveFile, parse_world
 
 
-SAVE_NAME = re.compile(
-    r"(.+)\$c?\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}\.savegame", re.IGNORECASE,
-)
 QUICK_POLL_MS = 250
 SAVE_REQUEST_TIMEOUT = 60
+BACKFILL_POLL_MS = 250
 
 
-@dataclass(frozen=True)
-class _SaveFile:
-    path: Path
-    mtime_ns: int
-    size_bytes: int
-
-    def matches_disk(self):
-        info = self.path.stat()
-        return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns == self.mtime_ns
-                and info.st_size == self.size_bytes)
-
-
-def _read_save(save_file, parse, results):
+def _read_save(save_file, parse, results, read_lock=None, live_pending=None):
     snapshot = error = None
     try:
         if save_file.size_bytes > MAX_SAVE_BYTES:
             error = f"{save_file.path.name} exceeds the 256 MiB save limit."
-        elif save_file.matches_disk():
-            start = time.monotonic()
-            summary, inventory, warnings, *estimate = parse(save_file.path)
-            if save_file.matches_disk():
-                snapshot = WorldSnapshot(
-                    save_file.path.name, save_file.mtime_ns / 1e9, save_file.size_bytes,
-                    datetime.now(timezone.utc), time.monotonic() - start, summary, inventory, warnings,
-                    attachment=estimate[0] if estimate else None, mtime_ns=save_file.mtime_ns,
-                )
+        elif read_lock is None:
+            snapshot = save_file.read(parse)
+        else:
+            # Backfill waits for this lock, so one save is decoded at a time.
+            with read_lock:
+                snapshot = save_file.read(parse)
     except FileNotFoundError:
         error = f"{save_file.path.name} disappeared while being read."
     except Exception as exc:
         # Parser exceptions can include data from inside the save.
         error = f"Could not parse {save_file.path.name} ({type(exc).__name__})."
+    finally:
+        if live_pending is not None:
+            live_pending.clear()
     results.put((snapshot, error))
 
 
@@ -72,7 +56,7 @@ def _scan_saves(directory, active, results):
                     continue
                 if not stat.S_ISREG(info.st_mode):
                     continue
-                candidate = _SaveFile(Path(entry.path), info.st_mtime_ns, info.st_size)
+                candidate = SaveFile(Path(entry.path), info.st_mtime_ns, info.st_size)
                 paths.add(candidate.path)
                 key = candidate.mtime_ns, entry.name
                 if newest is None or key > (newest.mtime_ns, newest.path.name):
@@ -100,10 +84,14 @@ def _run_tasks(tasks, stopping):
 class SaveWatcher(QObject):
     snapshotReady = Signal(object)
     error = Signal(str)
+    backfillProgress = Signal(int, int)  # (done, total); total 0 means no import is running
 
     def __init__(self, server_folder, get_save_name=lambda: None, *, parse=None, classifier=None,
-                 poll_interval_ms=5000, stable_ms=2000, parent=None):
-        """Start watching. The injected parser accepts a Path and runs in a worker."""
+                 poll_interval_ms=5000, stable_ms=2000, backfill=False, parent=None):
+        """Start watching. The injected parser accepts a Path and runs in a worker.
+
+        With backfill=True, older saves are imported once on a separate worker.
+        """
         super().__init__(parent)
         self.server_folder = Path(server_folder)
         self.directory = self.server_folder / "Astro" / "Saved" / "SaveGames"
@@ -124,6 +112,13 @@ class SaveWatcher(QObject):
         self._scan_pending = False
         self._tasks = SimpleQueue()
         self._stopping = Event()
+        self._backfill = backfill and BACKFILL_ENABLED
+        self._backfill_started = False
+        self._backfill_progress = SimpleQueue()
+        self._read_lock = Lock()
+        self._live_pending = Event()
+        self._progress_timer = QTimer(self, interval=BACKFILL_POLL_MS)
+        self._progress_timer.timeout.connect(self._emit_backfill_progress)
         Thread(target=_run_tasks, args=(self._tasks, self._stopping),
                name="AstroSaveWatcher", daemon=True).start()
         self._timer = QTimer(self, singleShot=True)
@@ -134,6 +129,7 @@ class SaveWatcher(QObject):
     def stop(self):
         """Stop polling and discard any result still being parsed."""
         self._timer.stop()
+        self._progress_timer.stop()
         self._stopping.set()
         self._tasks.put(None)
         self._get_save_name = None
@@ -195,12 +191,16 @@ class SaveWatcher(QObject):
             self._processed[candidate.path] = candidate
             self._force = False
             self._working = True
-            self._tasks.put((_read_save, (candidate, self._parse, self._results)))
+            self._live_pending.set()
+            self._tasks.put((_read_save, (candidate, self._parse, self._results,
+                                          self._read_lock, self._live_pending)))
         elif candidate is None and self._force:
             self._force = False
             if scan_error is None:
                 scan_error = "No world save file found."
 
+        if self._backfill and not self._backfill_started and candidate is not None:
+            self._start_backfill(candidate, (self._get_save_name() or "").casefold())
         fast = pending or self._working or now < self._expected_until
         self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS) if fast else self._poll_interval_ms)
         previous_scan_error, self._folder_error = self._folder_error, scan_error
@@ -210,3 +210,27 @@ class SaveWatcher(QObject):
             self.error.emit(error)
         if snapshot is not None:
             self.snapshotReady.emit(snapshot)
+
+    def _start_backfill(self, current, active):
+        self._backfill_started = True
+        Thread(target=backfill_history, name="AstroSaveBackfill", daemon=True, args=(
+            self.server_folder, self.directory, current, active, self._parse, self._read_lock,
+            self._live_pending, self._stopping, self._backfill_progress)).start()
+        self._progress_timer.start()
+
+    def _emit_backfill_progress(self):
+        latest, finished = None, False
+        try:
+            while True:
+                item = self._backfill_progress.get_nowait()
+                if item is None:
+                    finished = True
+                    break
+                latest = item
+        except Empty:
+            pass
+        if latest is not None:
+            self.backfillProgress.emit(*latest)
+        if finished:
+            self._progress_timer.stop()
+            self.backfillProgress.emit(0, 0)

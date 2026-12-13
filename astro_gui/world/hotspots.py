@@ -29,10 +29,6 @@ _SCENERY_PREFIXES = (
     "modernpoi", "organicpoi", "tappablepoi", "item_modernpoi", "item_organicpoi", "item_tappablepoi",
 )
 
-# The current actor inventory has no verified attachment or storage state.
-ATTACHMENT_INFORMATION_AVAILABLE = False
-
-
 def is_loose_candidate(item):
     """Return whether the actor belongs to a tracked class or category."""
     return loose_candidate_group(item["class"], item["category"]) is not None
