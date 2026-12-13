@@ -62,11 +62,13 @@ def metric_number(value):
 class MainWindow(QMainWindow):
     snapshot_received = Signal(int, object)
 
-    def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None):
+    def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None, *,
+                 launcher_args=()):
         super().__init__()
         self.setWindowTitle("AstroLauncher")
         self.resize(1180, 720)
         self.launcher_script = launcher_script
+        self.launcher_args = launcher_args
         self.proc = None
         self.status = "stopped"
         self.restart_pending = False
@@ -437,13 +439,11 @@ class MainWindow(QMainWindow):
         ini = self.ini_edit.text().strip() or "Launcher.ini"
         if self.launcher_script:
             script = os.path.abspath(self.launcher_script)
-            program, args, workdir = sys.executable, ["-u", script], os.getcwd()
+            program, args, workdir = sys.executable, ["-u", script, *self.launcher_args], os.getcwd()
         else:
             program, args, workdir = launcher_command(os.path.abspath(path) if path else "", ini)
         cwd = path if os.path.isdir(path) else workdir
         self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
-        if self.launcher_script and self._web_port != 5000:
-            args.extend(("--port", str(self._web_port)))
 
         self._session += 1
         self._stop_requested = False
