@@ -5,15 +5,15 @@
 - Back up `D:\AstroneerServer\Astro\Saved\SaveGames` (copy the folder somewhere) just in case.
 
 ## 1. Get the code
-Put the repo in a folder that is **not** inside the server folder, at the exact commit I give you in my message (the branch tip may contain newer, untested work):
+Put the repo in a folder that is **not** inside the server folder, at release v1.9.0:
 
 ```
 git clone https://github.com/haydenkidder-source/AstroLauncher_GUI.git
 cd AstroLauncher_GUI
-git checkout PASTE_THE_COMMIT_HASH_HERE
+git checkout v1.9.0
 ```
 
-If you already have the folder: `git fetch` and then the same `git checkout` line.
+If you already have the folder: `git fetch --tags`, then `git checkout v1.9.0` (the same code is on `master`).
 
 ## 2. Run
 Double-click `run_gui.bat`. The first run creates a `.venv` and installs packages (a few minutes, needs internet).
