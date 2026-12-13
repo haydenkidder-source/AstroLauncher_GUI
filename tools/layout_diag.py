@@ -7,6 +7,8 @@ import tempfile
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QFontDatabase, QFontInfo, QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget  # noqa: E402
 
 from astro_gui.main_window import MainWindow  # noqa: E402
@@ -28,10 +30,11 @@ def describe(widget):
 
 def walk(widget, depth, limit, out):
     width = widget.minimumSizeHint().width()
-    if width >= limit:
-        out.append(f"{'  ' * depth}{width:5d} min={widget.minimumWidth()} {describe(widget)}")
-        for child in widget.findChildren(QWidget, options=__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.FindDirectChildrenOnly):
-            walk(child, depth + 1, limit, out)
+    out.append(f"{'  ' * depth}{width:5d} min={widget.minimumWidth()} {describe(widget)}")
+    if width < limit or depth > 7:
+        return
+    for child in widget.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+        walk(child, depth + 1, limit if depth < 3 else 120, out)
 
 
 def main():
@@ -39,6 +42,10 @@ def main():
     app.setStyle("Fusion")
     font = app.font()
     print("platform", sys.platform, "font", font.family(), font.pointSizeF(), flush=True)
+    info = QFontInfo(font)
+    print("resolved font", info.family(), info.pointSizeF(), "px", info.pixelSize(), flush=True)
+    print("sample text width", QFontMetrics(font).horizontalAdvance("Dedicated Server  Running"),
+          "families", len(QFontDatabase.families()), QFontDatabase.families()[:8], flush=True)
     with tempfile.TemporaryDirectory() as folder:
         window = MainWindow(folder)
         window.resize(1180, 720)
@@ -51,8 +58,8 @@ def main():
                 page = stack.widget(index)
                 print(f"page {index} {describe(page)} min-hint-width {page.minimumSizeHint().width()}", flush=True)
         lines = []
-        walk(window, 0, 700, lines)
-        print("\n".join(lines[:80]), flush=True)
+        walk(window, 0, 400, lines)
+        print("\n".join(lines[:140]), flush=True)
         window.close()
         for _ in range(50):
             app.processEvents()
