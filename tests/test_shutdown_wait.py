@@ -99,6 +99,7 @@ class TestShutdownWait(unittest.TestCase):
             AstroLogging=self.logger, psutil=self.psutil, os=self.os, time=mock.Mock())
         self.server = cls()
         self.server.busy = False
+        self.server._save_lock = threading.Lock()
         self.server.process = SimpleNamespace(pid=42)
         self.server.AstroRCON = mock.Mock(connected=True)
         self.server.getSaves = mock.Mock()
@@ -153,6 +154,52 @@ class TestShutdownWait(unittest.TestCase):
         self.server.busy = "Saving"
         self.server.kill_server("GUI", save=True)
         self.server.AstroRCON.DSSaveGame.assert_not_called()
+        self.server.AstroRCON.DSServerShutdown.assert_called_once_with()
+        self.psutil.wait_procs.assert_called_once_with(self.tree, timeout=30)
+
+    def test_shutdown_cannot_overtake_a_gui_save_command(self):
+        sending = threading.Event()
+        release = threading.Event()
+        waiting = threading.Event()
+        lock = self.server._save_lock
+
+        def acquire(**kwargs):
+            if "timeout" in kwargs:
+                waiting.set()
+            return lock.acquire(**kwargs)
+
+        def send(name):
+            sending.set()
+            return release.wait(5)
+
+        self.server._save_lock = SimpleNamespace(acquire=acquire, release=lock.release)
+        self.server.AstroRCON.DSSaveGame.side_effect = send
+        worker = threading.Thread(target=self.server.saveGame, daemon=True)
+        stop = threading.Thread(target=self.server.kill_server, args=("GUI", True), daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(sending.wait(2))
+            stop.start()
+            self.assertTrue(waiting.wait(2))
+            self.server.AstroRCON.DSServerShutdown.assert_not_called()
+        finally:
+            release.set()
+            worker.join(2)
+            if stop.ident is not None:
+                stop.join(2)
+        self.assertFalse(stop.is_alive())
+        self.server.AstroRCON.DSSaveGame.assert_called_once_with(None)
+        self.server.AstroRCON.DSServerShutdown.assert_called_once_with()
+        self.server.getSaves.assert_not_called()
+        self.assertEqual(self.server.status, "off")
+
+    def test_stalled_save_command_has_a_bounded_wait(self):
+        self.server.busy = "Saving"
+        self.server._save_lock = mock.Mock()
+        self.server._save_lock.acquire.return_value = False
+        self.server.kill_server("GUI", save=True)
+        self.server._save_lock.acquire.assert_called_once_with(timeout=5)
+        self.server._save_lock.release.assert_not_called()
         self.server.AstroRCON.DSServerShutdown.assert_called_once_with()
         self.psutil.wait_procs.assert_called_once_with(self.tree, timeout=30)
 

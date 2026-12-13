@@ -8,6 +8,7 @@ import ntpath
 import os
 import subprocess
 import time
+from threading import Lock
 
 import pathvalidate
 import psutil
@@ -105,6 +106,7 @@ class AstroDedicatedServer():
         self.status = "off"
         self.DSListGames = ""
         self.busy = False
+        self._save_lock = Lock()
         self.getPaks()
         self.refresh_settings(ovrIP=launcher.launcherConfig.OverwritePublicIP)
         self.AstroRCON = None
@@ -220,14 +222,22 @@ class AstroDedicatedServer():
     def saveGame(self, name=None, shutdown=False):
         if self.AstroRCON is None or not self.AstroRCON.connected:
             return False
-        self.setStatus("saving")
-        self.busy = "Saving"
+        if not self._save_lock.acquire(blocking=False):
+            return False
         try:
-            AstroLogging.logPrint("Saving the current game...")
-            if not self.AstroRCON.DSSaveGame(name):
-                return False
+            try:
+                # The GUI worker may have been scheduled just before a stop.
+                if self.busy in ("Kill", "Shutdown"):
+                    return False
+                self.busy = "Saving"
+                self.setStatus("saving")
+                AstroLogging.logPrint("Saving the current game...")
+                if not self.AstroRCON.DSSaveGame(name):
+                    return False
+            finally:
+                self._save_lock.release()
             time.sleep(0.5)
-            if not shutdown:
+            if not shutdown and self.busy == "Saving":
                 self.getSaves()
             return True
         finally:
@@ -603,6 +613,15 @@ class AstroDedicatedServer():
                 processes.extend(server.children(recursive=True))
             except Exception as exc:
                 AstroLogging.logPrint(f"Could not inspect the server process tree: {exc}", "warning")
+            # A GUI save may still be sending DSSaveGame. Don't wait for its
+            # subsequent list refresh, which needs a response from the server.
+            try:
+                if self._save_lock.acquire(timeout=5):
+                    self._save_lock.release()
+                else:
+                    AstroLogging.logPrint("Timed out waiting for the save command", "warning")
+            except Exception as exc:
+                AstroLogging.logPrint(f"Could not wait for the save command: {exc}", "warning")
             try:
                 self.shutdownServer()
             except Exception as exc:
