@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 from queue import SimpleQueue
-import sqlite3
 from tempfile import NamedTemporaryFile
 from threading import Event, Thread
 import time
@@ -17,7 +16,6 @@ TREND_SECONDS = 24 * 60 * 60
 TREND_MIN_POINTS = 30
 ALERT_FIELDS = ("loose_candidates", "nuggets")
 DEFAULT_ALERTS = dict(enabled=False, loose_candidates=None, nuggets=None)
-_STORAGE_ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError)
 
 
 def _read_settings(path):
@@ -120,7 +118,8 @@ class WorldPageData:
             report = rows[0] if rows else None
             previous = rows[1] if len(rows) > 1 else None
             trends = _read_trends(history)
-        except _STORAGE_ERRORS:
+        except Exception:
+            # Storage trouble, or an unexpected failure, must not stop the first result.
             history, trends = None, None
         self.results.put(("initial", (report, previous, _read_settings(settings_path), trends)))
         while True:
@@ -135,11 +134,12 @@ class WorldPageData:
             if action == "snapshot":
                 try:
                     current = build_report(value, report)
+                    read_at = value.parsed_at.timestamp()
                 except Exception:
                     # Parser-shaped data may still fail at the reporting stage.
                     self.results.put(("read_error", None))
                     continue
-                self.results.put(("report", (current, report, value.parsed_at.timestamp())))
+                self.results.put(("report", (current, report, read_at)))
                 report = current
             try:
                 if action == "settings":
@@ -154,7 +154,9 @@ class WorldPageData:
                         history.mark_lag()
                     if not self._stopping.is_set():
                         self.results.put(("trends", _read_trends(history)))
-            except _STORAGE_ERRORS:
+            except Exception:
+                # Storage errors and anything unexpected are reported to the page. The worker
+                # keeps serving later requests instead of leaving them queued forever.
                 if action == "settings":
                     self.results.put(("settings_error", None))
                 else:

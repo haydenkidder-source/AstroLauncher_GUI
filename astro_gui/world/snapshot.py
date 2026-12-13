@@ -140,6 +140,9 @@ def parse_world(path, *, classifier=None):
     if "raw" in save:
         raise ValueError("incomplete GVAS data")
     summary, inventory = astro_save.summarize(save), actors.actor_inventory(save)
+    if not inventory:
+        # A valid envelope without a decoded actor table would otherwise read as an empty world.
+        raise ValueError("no decoded world actor table")
     estimate = None
     if summary.get("format_version") == 52 and summary.get("actor_table_complete"):
         try:

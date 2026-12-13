@@ -43,11 +43,43 @@ CREATE TABLE IF NOT EXISTS lag_marks (
 _COUNT_FIELDS = ("category_counts", "class_counts", "loose_candidates")
 _WORLD_METRICS = ("total_actors", "size_bytes", "tether_count", "parse_seconds")
 _HEALTH_METRICS = ("avg_fps", "players_in_game", "players_known")
+_INT64_MIN, _INT64_MAX = -(2 ** 63), 2 ** 63 - 1
 _SNAPSHOT_COLUMNS = {
     "attachment_counts_json": "TEXT",
     "save_mtime_ns": "INTEGER",
     "backfilled": "INTEGER NOT NULL DEFAULT 0",
 }
+
+
+def _clamped_int(value):
+    """Return an int64 for a required column. Non-finite or non-numeric input becomes zero."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return 0
+    try:
+        return max(_INT64_MIN, min(_INT64_MAX, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _optional_int(value):
+    """Return an int64 for a nullable column, or None when the value is missing or unusable."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    value = int(value)
+    return value if _INT64_MIN <= value <= _INT64_MAX else None
+
+
+def _finite(value, default=None):
+    """Return a finite float, or the default for missing, non-numeric or non-finite input."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        value = float(value)
+    except OverflowError:
+        return default
+    return value if math.isfinite(value) else default
 
 
 class WorldHistory:
@@ -92,6 +124,11 @@ class WorldHistory:
         estimate = counts.get("attachment_counts")
         estimate_json = json.dumps(estimate, ensure_ascii=False) if estimate is not None else None
         mtime_ns = snapshot.mtime_ns if snapshot.mtime_ns is not None else round(snapshot.mtime * 1e9)
+        # Values come from parsers and the server API. SQLite integers are signed 64-bit.
+        mtime_ns = _clamped_int(mtime_ns)
+        row_values = (_clamped_int(counts["size_bytes"]), _clamped_int(counts["total_actors"]))
+        tether_count = _optional_int(counts["tether_count"])
+        parse_seconds = _finite(counts["parse_seconds"], 0.0)
         backfilled = historical_at is not None
         timestamp = historical_at if backfilled else snapshot.parsed_at
         with self._connect() as connection:
@@ -110,9 +147,8 @@ class WorldHistory:
                     class_counts_json, loose_candidates_json, tether_count, parse_seconds,
                     attachment_counts_json, save_mtime_ns, backfilled)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (timestamp.timestamp(), counts["save_file"], counts["size_bytes"],
-                 counts["total_actors"], *payloads, counts["tether_count"], counts["parse_seconds"],
-                 estimate_json, mtime_ns, backfilled),
+                (timestamp.timestamp(), counts["save_file"], *row_values, *payloads,
+                 tether_count, parse_seconds, estimate_json, mtime_ns, backfilled),
             )
             return cursor.lastrowid
 
@@ -151,8 +187,9 @@ class WorldHistory:
                 """INSERT INTO health_samples (ts, launcher_status, avg_fps, players_in_game, players_known)
                    SELECT ?, ?, ?, ?, ?
                    WHERE NOT EXISTS (SELECT 1 FROM health_samples WHERE ts > ? AND ts < ?)""",
-                (ts, snapshot.launcher_status, snapshot.avg_fps, snapshot.players_in_game,
-                 snapshot.players_known, ts - HEALTH_INTERVAL_SECONDS, ts + HEALTH_INTERVAL_SECONDS),
+                (ts, snapshot.launcher_status, _finite(snapshot.avg_fps),
+                 _optional_int(snapshot.players_in_game), _optional_int(snapshot.players_known),
+                 ts - HEALTH_INTERVAL_SECONDS, ts + HEALTH_INTERVAL_SECONDS),
             )
             return cursor.rowcount == 1
 

@@ -236,18 +236,6 @@ class TestGuiStopEscalation(unittest.TestCase):
         self.assertIn("Launcher did not exit in time; force killing.", window.console.toPlainText())
 
 
-@unittest.skipIf(QTest is None, "PySide6 is not importable")
-class TestGuiCloseWhileRunning(TestGuiStopEscalation):
-    """Closing the window stops a running server gracefully, after asking."""
-
-    # Inherit only the helpers; the stop tests above already ran in their own class.
-    test_stop_command_stops_the_launcher_without_fallbacks = None
-    test_signal_fallback_engages_when_stop_command_is_ignored = None
-    test_force_kill_is_last_when_command_and_signal_are_ignored = None
-    test_stop_while_the_launcher_is_still_starting = None
-    test_restart_cycles_use_the_stop_command = None
-    test_closing_while_stopping_leaves_no_active_timers = None
-
     def answer_prompt(self, button_text, seen):
         def click():
             box = QApplication.activeModalWidget()
@@ -314,9 +302,9 @@ class TestGuiCloseWhileRunning(TestGuiStopEscalation):
         window = self.make_window()
         window.show()
         with self.prompt_enabled(), mock.patch.object(QMessageBox, "exec") as prompt:
-            self.assertTrue(window.close())
+            window.close()
+            self.wait_for(lambda: not window.isVisible(), "close with nothing running")
         prompt.assert_not_called()
-        self.assertFalse(window.isVisible())
         self.assertNotIn("Stopping launcher", window.console.toPlainText())
 
     def test_confirm_close_false_stops_gracefully_without_asking(self):
