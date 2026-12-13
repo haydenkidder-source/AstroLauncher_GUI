@@ -95,6 +95,9 @@ class WorldPageData:
             action, value = self._requests.get()
             if action == "stop":
                 return
+            if action == "read_error":
+                self.results.put(("read_error", None))
+                continue
             if action in ("health", "trends") and self._stopping.is_set():
                 continue
             if action == "snapshot":

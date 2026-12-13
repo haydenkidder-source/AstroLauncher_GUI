@@ -212,15 +212,15 @@ class Poller:
             self._thread = threading.Thread(target=self._run, name="AstroAPIPoller", daemon=True)
             self._thread.start()
 
-    def stop(self) -> bool:
+    def stop(self, *, wait=True) -> bool:
         """Request shutdown and return whether the worker has exited."""
         with self._lock:
             self._stopping.set()
             thread = self._thread
         if thread is None:
             return True
-        if thread is threading.current_thread():
-            return False
+        if not wait or thread is threading.current_thread():
+            return not thread.is_alive()
         thread.join(timeout=self._timeout + 0.1)
         return not thread.is_alive()
 

@@ -6,6 +6,8 @@ import os
 import signal
 import sys
 from pathlib import Path
+from queue import Empty, SimpleQueue
+import time
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QTextCursor
@@ -22,11 +24,12 @@ from .theme import (
     metric_card, panel, player_table, populate_players, row, rule,
 )
 from .world.watcher import SaveWatcher
+from .world_page import ALERT_COLOR, WorldPage
 
 IS_WINDOWS = os.name == "nt"
 STOP_TIMEOUT_MS = 20000
 MAX_LOG_BLOCKS = 5000
-PAGES = ("Overview", "Console", "Players", "Saves", "Settings")
+PAGES = ("Overview", "Console", "Players", "World", "Settings")
 STATUSES = {
     "stopped": ("Stopped", MUTED),
     "starting": ("Starting…", "#e6c15a"),
@@ -62,18 +65,18 @@ def metric_number(value):
 
 
 class MainWindow(QMainWindow):
-    snapshot_received = Signal(int, object)
     world_snapshot_ready = Signal(object)
     world_snapshot_error = Signal(str)
 
     def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None, *,
-                 launcher_args=()):
+                 launcher_args=(), world_parse=None):
         super().__init__()
         self.setWindowTitle("AstroLauncher")
         self.resize(1180, 720)
         self.launcher_script = launcher_script
         self.launcher_args = launcher_args
         self.proc = None
+        self._closing = False
         self.status = "stopped"
         self.restart_pending = False
         self._stop_requested = False
@@ -83,16 +86,19 @@ class MainWindow(QMainWindow):
         self._log_lines = 0
         self._session = 0
         self._poller = None
+        self._api_results = SimpleQueue()
         self._web_disabled = False
         self._web_port = 5000
         self.snapshot = ServerSnapshot(False)
         self.world_snapshot = None
         self.save_watcher = None
+        self._world_parse = world_parse
         self._server_name = "Dedicated Server"
         self._process_stats = None
         self._sampler = ProcessTreeSampler()
         self._launcher_executable = None
         self._players = []
+        self._overview_description = ""
 
         self.kill_timer = QTimer(self, singleShot=True)
         self.kill_timer.timeout.connect(self.force_kill)
@@ -102,7 +108,8 @@ class MainWindow(QMainWindow):
         self.poll_timer.timeout.connect(self._start_polling)
         self.stats_timer = QTimer(self, interval=2000)
         self.stats_timer.timeout.connect(self._sample_process)
-        self.snapshot_received.connect(self._receive_snapshot, Qt.ConnectionType.QueuedConnection)
+        self.api_results_timer = QTimer(self, interval=100)
+        self.api_results_timer.timeout.connect(self._drain_api_results)
 
         self._build_window(server_path, ini)
         self._refresh_status()
@@ -140,6 +147,16 @@ class MainWindow(QMainWindow):
             button.setCheckable(True)
             self.nav.addButton(button, index)
             rail_layout.addWidget(button)
+            if name == "World":
+                indicator = row(margins=(0, 0, 12, 0))
+                indicator.addStretch()
+                self.world_badge = label("")
+                self.world_badge.setFixedSize(8, 8)
+                self.world_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                self.world_badge.setStyleSheet(f"background: {ALERT_COLOR}; border-radius: 4px;")
+                self.world_badge.hide()
+                indicator.addWidget(self.world_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+                button.setLayout(indicator)
         self.nav.idClicked.connect(self.pages.setCurrentIndex)
         self.nav.button(0).setChecked(True)
         rail_layout.addStretch()
@@ -150,6 +167,13 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._build_overview())
         self.pages.addWidget(self._build_console(server_path, ini))
         for name in PAGES[2:]:
+            if name == "World":
+                self.world_page = WorldPage()
+                self.world_page.refresh_requested.connect(self._refresh_world_now)
+                self.world_page.alerts_changed.connect(self._show_world_alerts)
+                self.world_snapshot_error.connect(self.world_page.record_error)
+                self.pages.addWidget(self.world_page)
+                continue
             stub = QWidget()
             layout = column(stub)
             layout.addWidget(label(name, "title"))
@@ -317,6 +341,7 @@ class MainWindow(QMainWindow):
 
         for control in (self.path_edit, self.ini_edit, self.browse_btn):
             control.setEnabled(not running)
+        self._update_world_controls()
         self._update_log_detail()
 
     def _refresh_overview(self):
@@ -340,7 +365,8 @@ class MainWindow(QMainWindow):
             description = "Waiting for launcher web server..."
         else:
             description = "Launcher API unreachable"
-        self.description.setText(description)
+        self._overview_description = description
+        self._update_overview_subtitle(self.world_page.alert_count)
 
         if not running:
             footer = "Launcher not running"
@@ -364,6 +390,17 @@ class MainWindow(QMainWindow):
         )
         self._fit_player_table()
         self._refresh_metrics()
+
+    def _show_world_alerts(self, count):
+        self.world_badge.setVisible(bool(count))
+        nav = self.nav.button(PAGES.index("World"))
+        nav.setAccessibleDescription(f"{count} world alerts triggered" if count else "")
+        self._update_overview_subtitle(count)
+
+    def _update_overview_subtitle(self, count):
+        noun = "alert" if count == 1 else "alerts"
+        suffix = f"  ·  {count} world {noun} triggered" if count else ""
+        self.description.setText(self._overview_description + suffix)
 
     def _fit_player_table(self):
         if not self._players:
@@ -463,20 +500,42 @@ class MainWindow(QMainWindow):
 
     def _watch_saves(self, cwd):
         server_folder = Path(os.path.abspath(self.path_edit.text().strip() or cwd))
+        if not server_folder.is_dir():
+            server_folder = None
         if self.save_watcher is not None:
             if self.save_watcher.server_folder == server_folder:
                 return
             self.save_watcher.stop()
-            self.save_watcher.deleteLater()
+            self.save_watcher.setParent(None)
+            self.save_watcher = None
         self.world_snapshot = None
-        self.save_watcher = SaveWatcher(server_folder, lambda: self.snapshot.save_name, parent=self)
-        self.save_watcher.snapshotReady.connect(self._receive_world_snapshot)
-        self.save_watcher.error.connect(self.world_snapshot_error)
+        self.world_page.set_folder(server_folder)
+        if server_folder is not None:
+            options = {} if self._world_parse is None else {"parse": self._world_parse}
+            self.save_watcher = SaveWatcher(server_folder, lambda: self.snapshot.save_name,
+                                            parent=self, **options)
+            self.save_watcher.snapshotReady.connect(self._receive_world_snapshot)
+            self.save_watcher.error.connect(self.world_snapshot_error)
+        self._update_world_controls()
 
     @Slot(object)
     def _receive_world_snapshot(self, snapshot):
         self.world_snapshot = snapshot
+        self.world_page.record_snapshot(snapshot)
         self.world_snapshot_ready.emit(snapshot)
+
+    def _update_world_controls(self):
+        available = self.save_watcher is not None and not self._closing
+        self.world_page.set_refresh_mode(available, available and self.status == "ready")
+
+    def _refresh_world_now(self):
+        if self.save_watcher is None:
+            return
+        requested_at = time.time()
+        if self.status == "ready" and self.request_save():
+            self.world_page.begin_save(requested_at)
+        else:
+            self.request_refresh()
 
     @Slot()
     def request_refresh(self):
@@ -487,7 +546,7 @@ class MainWindow(QMainWindow):
     def request_save(self):
         """Queue a save command on the GUI-owned launcher process."""
         command = b"save\n"
-        if (self.proc is None or self._stop_requested
+        if (self.proc is None or self.save_watcher is None or self._stop_requested
                 or self.proc.state() != QProcess.ProcessState.Running
                 or self.proc.write(command) != len(command)):
             return False
@@ -495,7 +554,7 @@ class MainWindow(QMainWindow):
         return True
 
     def start(self):
-        if self.proc is not None:
+        if self.proc is not None or self._closing:
             return
         self.restart_timer.stop()
         program, args, cwd, ini = self._launcher_invocation()
@@ -507,7 +566,7 @@ class MainWindow(QMainWindow):
         self._log_status = "starting"
         self._buffer = ""
         self._decoder.reset()
-        self.proc = QProcess(self)
+        self.proc = QProcess()
         child_program, child_args = program, args
         if IS_WINDOWS:
             self._launcher_executable = os.path.basename(program)
@@ -537,6 +596,9 @@ class MainWindow(QMainWindow):
         self.proc.start()
 
     def _on_started(self):
+        if self._closing:
+            self.proc.kill()
+            return
         if self._stop_requested:
             self._send_stop_signal()
         if not self._web_disabled:
@@ -548,16 +610,24 @@ class MainWindow(QMainWindow):
         if self.proc is None or self.proc.state() != QProcess.ProcessState.Running:
             return
         session = self._session
-        emit = self.snapshot_received.emit
-        self._poller = Poller(lambda snapshot: emit(session, snapshot),
+        put = self._api_results.put
+        self._poller = Poller(lambda snapshot: put((session, snapshot)),
                               port=self._web_port, timeout=0.5)
         self._poller.start()
+        self.api_results_timer.start()
 
-    @Slot(int, object)
+    def _drain_api_results(self):
+        try:
+            while True:
+                self._receive_snapshot(*self._api_results.get_nowait())
+        except Empty:
+            return
+
     def _receive_snapshot(self, session, snapshot):
-        if session != self._session or self.proc is None:
+        if session != self._session or self.proc is None or self._closing:
             return
         self.snapshot = snapshot
+        self.world_page.record_health(snapshot)
         self._refresh_status()
         self._refresh_overview()
 
@@ -625,7 +695,9 @@ class MainWindow(QMainWindow):
         self._buffer = ""
         self.system_message(f"Launcher exited (code {code}).")
         self._reset_session()
-        if self.restart_pending:
+        if self._closing:
+            self.close()
+        elif self.restart_pending:
             self.restart_pending = False
             self.restart_timer.start(1000)
 
@@ -634,15 +706,22 @@ class MainWindow(QMainWindow):
             self.system_message(f"Failed to start launcher: {self.proc.errorString()}")
             self.restart_pending = False
             self._reset_session()
+            if self._closing:
+                self.close()
+
+    def _stop_polling(self):
+        self._session += 1
+        self.api_results_timer.stop()
+        self._api_results = SimpleQueue()
+        if self._poller is not None:
+            self._poller.stop(wait=False)
+            self._poller = None
 
     def _reset_session(self):
         self.kill_timer.stop()
         self.poll_timer.stop()
         self.stats_timer.stop()
-        self._session += 1
-        if self._poller is not None:
-            self._poller.stop()
-            self._poller = None
+        self._stop_polling()
         self.proc.deleteLater()
         self.proc = None
         self.snapshot = ServerSnapshot(False)
@@ -651,17 +730,18 @@ class MainWindow(QMainWindow):
         self._refresh_overview()
 
     def closeEvent(self, event):
-        self.restart_pending = False
-        self._session += 1  # drop any snapshot a worker thread is about to deliver
-        for timer in (self.restart_timer, self.kill_timer, self.poll_timer, self.stats_timer):
-            timer.stop()
-        if self._poller is not None:
-            self._poller.stop()
-            self._poller = None
-        if self.save_watcher is not None:
-            # stop polling; the window owns the watcher and Qt deletes it with the window
-            self.save_watcher.stop()
+        if not self._closing:
+            self._closing = True
+            self.restart_pending = False
+            for timer in (self.restart_timer, self.kill_timer, self.poll_timer, self.stats_timer):
+                timer.stop()
+            self._stop_polling()
+            if self.save_watcher is not None:
+                self.save_watcher.stop()
+            self.world_page.stop()
         if self.proc is not None:
+            # Finish closing from the process callback, without waiting on Qt's thread.
+            event.ignore()
             self.proc.kill()
-            self.proc.waitForFinished(3000)
-        event.accept()
+        else:
+            event.accept()
