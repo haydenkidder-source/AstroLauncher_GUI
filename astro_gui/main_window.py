@@ -1,0 +1,595 @@
+"""The live AstroLauncher sidebar and launcher process controls."""
+
+import codecs
+import configparser
+import os
+import signal
+import sys
+
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QTextCursor
+from PySide6.QtWidgets import (
+    QButtonGroup, QCheckBox, QFileDialog, QFrame, QLineEdit, QMainWindow,
+    QPlainTextEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from .api_client import Poller, ServerSnapshot
+from .launcher import ANSI_RE, ansi_to_html, launcher_command, status_from_line
+from .procstats import ProcessTreeSampler
+from .theme import (
+    GREEN, MUTED, STYLESHEET, Status, column, empty_players, heading, label,
+    metric_card, panel, player_table, populate_players, row, rule,
+)
+
+IS_WINDOWS = os.name == "nt"
+STOP_TIMEOUT_MS = 20000
+MAX_LOG_BLOCKS = 5000
+PAGES = ("Overview", "Console", "Players", "Saves", "Settings")
+STATUSES = {
+    "stopped": ("Stopped", MUTED),
+    "starting": ("Starting…", "#e6c15a"),
+    "ready": ("Running", GREEN),
+    "stopping": ("Stopping…", "#ff9f43"),
+}
+API_STATUSES = {
+    "off": "stopped", "starting": "starting", "ready": "ready", "shutdown": "stopping",
+}
+
+
+def web_configuration(path):
+    config = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as ini_file:
+            config.read_file(ini_file)
+    except (OSError, configparser.Error):
+        return 5000, False
+
+    try:
+        port = config.getint("AstroLauncher", "WebServerPort", fallback=5000)
+    except ValueError:
+        port = 5000
+    try:
+        disabled = config.getboolean("AstroLauncher", "DisableWebServer", fallback=False)
+    except ValueError:
+        disabled = False
+    return port if 1 <= port <= 65535 else 5000, disabled
+
+
+def metric_number(value):
+    return "—" if value is None else f"{value:g}"
+
+
+class MainWindow(QMainWindow):
+    snapshot_received = Signal(int, object)
+
+    def __init__(self, server_path="", ini="Launcher.ini", launcher_script=None):
+        super().__init__()
+        self.setWindowTitle("AstroLauncher")
+        self.resize(1180, 720)
+        self.launcher_script = launcher_script
+        self.proc = None
+        self.status = "stopped"
+        self.restart_pending = False
+        self._stop_requested = False
+        self._log_status = "starting"
+        self._buffer = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._log_lines = 0
+        self._session = 0
+        self._poller = None
+        self._web_disabled = False
+        self._web_port = 5000
+        self.snapshot = ServerSnapshot(False)
+        self._server_name = "Dedicated Server"
+        self._process_stats = None
+        self._sampler = ProcessTreeSampler()
+        self._players = []
+
+        self.kill_timer = QTimer(self, singleShot=True)
+        self.kill_timer.timeout.connect(self.force_kill)
+        self.restart_timer = QTimer(self, singleShot=True)
+        self.restart_timer.timeout.connect(self.start)
+        self.poll_timer = QTimer(self, singleShot=True)
+        self.poll_timer.timeout.connect(self._start_polling)
+        self.stats_timer = QTimer(self, interval=2000)
+        self.stats_timer.timeout.connect(self._sample_process)
+        self.snapshot_received.connect(self._receive_snapshot, Qt.ConnectionType.QueuedConnection)
+
+        self._build_window(server_path, ini)
+        self._refresh_status()
+        self._refresh_overview()
+
+    def _build_window(self, server_path, ini):
+        central = QWidget()
+        central.setObjectName("window")
+        outer = row(0)
+        central.setLayout(outer)
+        self.setCentralWidget(central)
+        self.setStyleSheet(STYLESHEET)
+
+        rail = QFrame()
+        rail.setObjectName("rail")
+        rail.setFixedWidth(208)
+        rail_layout = column(rail, 8, (16, 24, 16, 16))
+        brand = QVBoxLayout()
+        brand.setContentsMargins(8, 0, 0, 0)
+        brand.setSpacing(4)
+        brand.addWidget(label("AstroLauncher", "brand"))
+        self.rail_name = label("", "strong")
+        self.rail_name.setTextFormat(Qt.TextFormat.PlainText)
+        brand.addWidget(self.rail_name)
+        rail_layout.addLayout(brand)
+        rail_layout.addSpacing(8)
+        rail_layout.addWidget(rule())
+        rail_layout.addSpacing(8)
+
+        self.pages = QStackedWidget()
+        self.nav = QButtonGroup(self)
+        for index, name in enumerate(PAGES):
+            button = QPushButton(name)
+            button.setProperty("role", "nav")
+            button.setCheckable(True)
+            self.nav.addButton(button, index)
+            rail_layout.addWidget(button)
+        self.nav.idClicked.connect(self.pages.setCurrentIndex)
+        self.nav.button(0).setChecked(True)
+        rail_layout.addStretch()
+        rail_layout.addWidget(rule())
+        self.rcon_status = Status(role="muted")
+        rail_layout.addWidget(self.rcon_status)
+
+        self.pages.addWidget(self._build_overview())
+        self.pages.addWidget(self._build_console(server_path, ini))
+        for name in PAGES[2:]:
+            stub = QWidget()
+            layout = column(stub)
+            layout.addWidget(label(name, "title"))
+            layout.addWidget(label("Coming soon", "muted"))
+            layout.addStretch()
+            self.pages.addWidget(stub)
+        workspace = QWidget()
+        column(workspace, margins=(24, 16, 24, 16)).addWidget(self.pages)
+        outer.addWidget(rail)
+        outer.addWidget(workspace, 1)
+
+    def _actions(self):
+        layout = row()
+        buttons = (
+            QPushButton("Start"), QPushButton("Stop"), QPushButton("Restart"),
+        )
+        for button, callback in zip(buttons, (self.start, self.stop, self.restart)):
+            button.clicked.connect(callback)
+            layout.addWidget(button)
+        return layout, buttons
+
+    def _build_overview(self):
+        self.overview = QWidget()
+        layout = column(self.overview, 16)
+        self.overview_title = label("Overview", "title")
+        layout.addWidget(self.overview_title)
+
+        self.banner, banner_layout = panel()
+        top = row(12)
+        self.server_name = label("", "section")
+        self.server_name.setTextFormat(Qt.TextFormat.PlainText)
+        self.overview_status = Status()
+        self.status_label = self.overview_status.caption
+        self.update_badge = label("Update available", "update")
+        top.addWidget(self.server_name)
+        top.addWidget(self.overview_status)
+        top.addWidget(self.update_badge)
+        top.addStretch()
+        actions, buttons = self._actions()
+        self.start_btn, self.stop_btn, self.restart_btn = buttons
+        top.addLayout(actions)
+        banner_layout.addLayout(top)
+        self.description = label("", "muted")
+        self.description.setTextFormat(Qt.TextFormat.PlainText)
+        banner_layout.addWidget(self.description)
+        layout.addWidget(self.banner)
+
+        self.metrics_row = row(8)
+        self.metrics = {}
+        for name in ("Players", "Server FPS", "Uptime", "CPU / RAM"):
+            value = label("", "metric")
+            detail = label("", "muted")
+            self.metrics[name] = (value, detail)
+            self.metrics_row.addWidget(metric_card(name, value, detail), 1)
+        layout.addLayout(self.metrics_row)
+
+        player_panel, self.player_layout = panel()
+        self.player_heading = heading("Players")
+        self.known_players = label("", "muted")
+        self.player_heading.addWidget(self.known_players)
+        self.player_layout.addLayout(self.player_heading)
+        self.players_table = player_table(56)
+        self.player_empty = empty_players()
+        self.player_empty.setFixedHeight(180)
+        self.player_layout.addWidget(self.players_table)
+        self.player_layout.addWidget(self.player_empty)
+        layout.addWidget(player_panel)
+        layout.addStretch()
+        return self.overview
+
+    def _build_console(self, server_path, ini):
+        page = QWidget()
+        layout = column(page, 16)
+        top = row()
+        top.addWidget(label("Console", "title"))
+        top.addStretch()
+        self.console_status = Status()
+        top.addWidget(self.console_status)
+        top.addSpacing(8)
+        actions, self.console_buttons = self._actions()
+        top.addLayout(actions)
+        layout.addLayout(top)
+
+        frame, log_layout = panel(padding=12)
+        header = heading("Launcher output")
+        self.log_detail = label("", "muted")
+        header.addWidget(self.log_detail)
+        self.autoscroll = QCheckBox("Auto-scroll")
+        self.autoscroll.setChecked(True)
+        header.addWidget(self.autoscroll)
+        clear = QPushButton("Clear")
+        clear.clicked.connect(self._clear_console)
+        header.addWidget(clear)
+        options = QPushButton("Launch options")
+        options.setCheckable(True)
+        header.addWidget(options)
+        log_layout.addLayout(header)
+
+        launch_options = QWidget()
+        controls = row()
+        launch_options.setLayout(controls)
+        launch_options.setStyleSheet(
+            "QLineEdit { background: #0d1117; border: 1px solid #30363d;"
+            " border-radius: 6px; padding: 6px 8px; }"
+            "QLineEdit:disabled { color: #8b949e; }"
+        )
+        self.path_edit = QLineEdit(server_path)
+        self.path_edit.setPlaceholderText("Server folder (blank uses launcher folder)")
+        self.browse_btn = QPushButton("Browse…")
+        self.browse_btn.clicked.connect(self.browse)
+        self.ini_edit = QLineEdit(ini)
+        self.ini_edit.setFixedWidth(160)
+        controls.addWidget(label("Server path", "muted"))
+        controls.addWidget(self.path_edit, 1)
+        controls.addWidget(self.browse_btn)
+        controls.addWidget(label("INI", "muted"))
+        controls.addWidget(self.ini_edit)
+        launch_options.hide()
+        options.toggled.connect(launch_options.setVisible)
+        log_layout.addWidget(launch_options)
+
+        self.console = QPlainTextEdit()
+        self.console.setObjectName("log")
+        self.console.setReadOnly(True)
+        self.console.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.console.document().setDocumentMargin(4)
+        self.console.setMaximumBlockCount(MAX_LOG_BLOCKS)
+        log_layout.addWidget(self.console, 1)
+        layout.addWidget(frame, 1)
+        return page
+
+    def _refresh_status(self):
+        self.status = "stopped"
+        running = self.proc is not None
+        if running:
+            if self._stop_requested:
+                self.status = "stopping"
+            elif self.snapshot.reachable:
+                self.status = API_STATUSES.get(self.snapshot.launcher_status, self._log_status)
+            else:
+                self.status = self._log_status
+
+        for widget in (self.overview_status, self.console_status):
+            widget.update_status(*STATUSES[self.status])
+
+        can_stop = running and self.status != "stopping"
+        for start, stop, restart in (
+            (self.start_btn, self.stop_btn, self.restart_btn), self.console_buttons,
+        ):
+            for button, enabled, primary in (
+                (start, not running, not running),
+                (stop, can_stop, False),
+                (restart, can_stop, can_stop),
+            ):
+                button.setEnabled(enabled)
+                role = "primary" if primary else ""
+                if button.property("role") != role:
+                    button.setProperty("role", role)
+                    button.style().unpolish(button)
+                    button.style().polish(button)
+
+        for control in (self.path_edit, self.ini_edit, self.browse_btn):
+            control.setEnabled(not running)
+        self._update_log_detail()
+
+    def _refresh_overview(self):
+        snapshot = self.snapshot
+        running = self.proc is not None
+        if snapshot.server_name:
+            self._server_name = snapshot.server_name
+        self.server_name.setText(self._server_name)
+        self.rail_name.setText(self._server_name)
+        self.update_badge.setVisible(snapshot.has_update)
+
+        if self._web_disabled:
+            description = "Live stats unavailable: launcher web server is disabled"
+        elif snapshot.reachable:
+            description = (
+                f"Save {snapshot.save_name or '—'}  ·  "
+                f"Owner {snapshot.owner_name or '—'}  ·  "
+                f"Build {snapshot.build or snapshot.server_version or '—'}"
+            )
+        elif running:
+            description = "Waiting for launcher web server..."
+        else:
+            description = "Launcher API unreachable"
+        self.description.setText(description)
+
+        if not running:
+            footer = "Launcher not running"
+        elif snapshot.rcon_ready:
+            footer = "RCON ready"
+        else:
+            footer = "RCON not ready"
+        self.rcon_status.update_status(footer, GREEN if snapshot.rcon_ready else MUTED)
+
+        known = snapshot.players_known
+        self.known_players.setText(f"{known} known" if known is not None else "")
+        players = snapshot.players if self.status == "ready" else []
+        if players != self._players:
+            populate_players(self.players_table, players)
+            self._players = players
+        self.players_table.setVisible(bool(players))
+        self.player_empty.setVisible(not players)
+        self.player_empty.detail.setText(
+            "No players are known to the server yet." if self.status == "ready" and snapshot.reachable
+            else "Player data will appear when the server is running."
+        )
+        self._fit_player_table()
+        self._refresh_metrics()
+
+    def _fit_player_table(self):
+        if not self._players:
+            return
+        overview_layout = self.overview.layout()
+        margins = self.player_layout.contentsMargins()
+        available = self.pages.height() - (
+            self.overview_title.sizeHint().height() + self.banner.sizeHint().height()
+            + self.metrics_row.sizeHint().height() + self.player_heading.sizeHint().height()
+            + margins.top() + margins.bottom() + self.player_layout.spacing()
+            + 3 * overview_layout.spacing() + 2
+        )
+        # Keep the approved row height and scroll when the list exceeds the workspace.
+        full_height = 32 + 56 * len(self._players)
+        self.players_table.setFixedHeight(min(full_height, max(88, available)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_player_table()
+
+    def _refresh_metrics(self):
+        snapshot = self.snapshot
+        uptime = "-"
+        if snapshot.seconds_in_game is not None:
+            hours, remainder = divmod(snapshot.seconds_in_game, 3600)
+            uptime = f"{hours}h {remainder // 60:02d}m"
+        limit = snapshot.max_framerate
+        known = snapshot.players_known
+        count, capacity = snapshot.players_in_game, snapshot.max_players
+        players = f"{metric_number(count)} / {metric_number(capacity)}"
+        values = (
+            (players if count is not None or capacity is not None else "—",
+             f"{known} known players" if known is not None else "Capacity unavailable"),
+            (metric_number(snapshot.avg_fps),
+             f"{limit:g} FPS limit" if limit is not None else "No server telemetry"),
+            (uptime, "Server session" if self.proc else "Server stopped"),
+        )
+        for (value, detail), (text, subtext) in zip(self.metrics.values(), values):
+            value.setText(text)
+            detail.setText(subtext)
+        self._refresh_process_metric()
+
+    def _refresh_process_metric(self):
+        value, detail = self.metrics["CPU / RAM"]
+        stats = self._process_stats
+        value.setText(f"{stats.cpu_percent:.1f}% · {stats.rss_mb / 1024:.2f} GiB" if stats else "—")
+        detail.setText("Server process" if self.proc else "No server process")
+
+    def _update_log_detail(self):
+        session = "Live output" if self.proc is not None else "Last session"
+        self.log_detail.setText(f"{self._log_lines} lines  ·  {session}")
+
+    def _clear_console(self):
+        self.console.clear()
+        self._log_lines = 0
+        self._update_log_detail()
+
+    def browse(self):
+        path = QFileDialog.getExistingDirectory(self, "Select server folder", self.path_edit.text())
+        if path:
+            self.path_edit.setText(path)
+
+    def append_line(self, line):
+        bar = self.console.verticalScrollBar()
+        previous_position = bar.value()
+        follow = self.autoscroll.isChecked() and previous_position >= bar.maximum() - 4
+        cursor = QTextCursor(self.console.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if self._log_lines:
+            cursor.insertBlock()
+        cursor.insertHtml(ansi_to_html(line))
+        self._log_lines = self.console.document().blockCount()
+        bar.setValue(bar.maximum() if follow else previous_position)
+        self._update_log_detail()
+
+    def system_message(self, text):
+        self.append_line(f"\x1b[90m[GUI] {text}\x1b[0m")
+
+    def start(self):
+        if self.proc is not None:
+            return
+        self.restart_timer.stop()
+        path = self.path_edit.text().strip()
+        ini = self.ini_edit.text().strip() or "Launcher.ini"
+        if self.launcher_script:
+            script = os.path.abspath(self.launcher_script)
+            program, args, workdir = sys.executable, ["-u", script], os.getcwd()
+        else:
+            program, args, workdir = launcher_command(os.path.abspath(path) if path else "", ini)
+        cwd = path if os.path.isdir(path) else workdir
+        self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
+        if self.launcher_script and self._web_port != 5000:
+            args.extend(("--port", str(self._web_port)))
+
+        self._session += 1
+        self._stop_requested = False
+        self._log_status = "starting"
+        self._buffer = ""
+        self._decoder.reset()
+        self.proc = QProcess(self)
+        self.proc.setProgram(program)
+        self.proc.setArguments(args)
+        self.proc.setWorkingDirectory(cwd)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYTHONIOENCODING", "utf-8")
+        env.insert("FORCE_COLOR", "1")
+        self.proc.setProcessEnvironment(env)
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        if IS_WINDOWS:
+            self.proc.setCreateProcessArgumentsModifier(self._win_modifier)
+        self.proc.started.connect(self._on_started)
+        self.proc.readyReadStandardOutput.connect(self.on_output)
+        self.proc.finished.connect(self.on_finished)
+        self.proc.errorOccurred.connect(self.on_error)
+        self.system_message("Starting: " + " ".join([program] + args))
+        self._refresh_status()
+        self._refresh_overview()
+        self.proc.start()
+
+    @staticmethod
+    def _win_modifier(args):
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
+        CREATE_NO_WINDOW = 0x08000000
+        args.flags |= CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+
+    def _on_started(self):
+        if self._stop_requested:
+            self._send_stop_signal()
+        if not self._web_disabled:
+            self.poll_timer.start(150)
+        self._sample_process()
+        self.stats_timer.start()
+
+    def _start_polling(self):
+        if self.proc is None or self.proc.state() != QProcess.ProcessState.Running:
+            return
+        session = self._session
+        emit = self.snapshot_received.emit
+        self._poller = Poller(lambda snapshot: emit(session, snapshot),
+                              port=self._web_port, timeout=0.5)
+        self._poller.start()
+
+    @Slot(int, object)
+    def _receive_snapshot(self, session, snapshot):
+        if session != self._session or self.proc is None:
+            return
+        self.snapshot = snapshot
+        self._refresh_status()
+        self._refresh_overview()
+
+    def _sample_process(self):
+        if self.proc is None or self.proc.state() != QProcess.ProcessState.Running:
+            return
+        self._process_stats = self._sampler.sample(int(self.proc.processId()))
+        self._refresh_process_metric()
+
+    def stop(self):
+        if self.proc is None or self.status == "stopping":
+            return
+        self.system_message("Stopping launcher (saving and shutting down server)…")
+        self._stop_requested = True
+        self._refresh_status()
+        self._refresh_overview()
+        if self.proc.processId():
+            self._send_stop_signal()
+        self.kill_timer.start(STOP_TIMEOUT_MS)
+
+    def _send_stop_signal(self):
+        pid = int(self.proc.processId())
+        try:
+            os.kill(pid, signal.CTRL_BREAK_EVENT if IS_WINDOWS else signal.SIGINT)
+        except OSError:
+            self.proc.terminate()
+
+    def restart(self):
+        if self.proc is None:
+            self.start()
+        elif self.status != "stopping":
+            self.restart_pending = True
+            self.stop()
+
+    def force_kill(self):
+        if self.proc is not None:
+            self.system_message("Launcher did not exit in time; force killing.")
+            self.proc.kill()
+
+    def on_output(self):
+        data = self._decoder.decode(bytes(self.proc.readAllStandardOutput()))
+        self._buffer += data.replace("\r\n", "\n").replace("\r", "\n")
+        *lines, self._buffer = self._buffer.split("\n")
+        previous = self._log_status
+        for line in lines:
+            if line.strip():
+                self.append_line(line)
+                new = status_from_line(ANSI_RE.sub("", line))
+                if new:
+                    self._log_status = new
+        if self._log_status != previous and not self.snapshot.reachable:
+            self._refresh_status()
+            self._refresh_overview()
+
+    def on_finished(self, code, _status):
+        self.on_output()
+        self._buffer += self._decoder.decode(b"", final=True)
+        if self._buffer.strip():
+            self.append_line(self._buffer)
+        self._buffer = ""
+        self.system_message(f"Launcher exited (code {code}).")
+        self._reset_session()
+        if self.restart_pending:
+            self.restart_pending = False
+            self.restart_timer.start(1000)
+
+    def on_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.system_message(f"Failed to start launcher: {self.proc.errorString()}")
+            self.restart_pending = False
+            self._reset_session()
+
+    def _reset_session(self):
+        self.kill_timer.stop()
+        self.poll_timer.stop()
+        self.stats_timer.stop()
+        self._session += 1
+        if self._poller is not None:
+            self._poller.stop()
+            self._poller = None
+        self.proc.deleteLater()
+        self.proc = None
+        self.snapshot = ServerSnapshot(False)
+        self._process_stats = None
+        self._refresh_status()
+        self._refresh_overview()
+
+    def closeEvent(self, event):
+        self.restart_pending = False
+        self.restart_timer.stop()
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.waitForFinished(3000)
+        event.accept()
