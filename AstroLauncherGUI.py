@@ -1,7 +1,13 @@
 """Entry point for the AstroLauncher desktop GUI."""
 
 import argparse
+import os
 import sys
+
+# A windowed (no console) frozen build starts with no stdout/stderr; keep print() safe.
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
 
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication

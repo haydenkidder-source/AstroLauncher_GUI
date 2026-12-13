@@ -70,7 +70,9 @@ def launcher_command(server_path, ini):
     if getattr(sys, "frozen", False):
         base = os.path.dirname(os.path.abspath(sys.executable))
         exe = os.path.join(base, "AstroLauncher.exe")
-        program, args = exe, []
+        # -U: a frozen launcher would otherwise replace itself with upstream's
+        # AstroLauncher.exe (a different program) whenever upstream has a newer tag.
+        program, args = exe, ["-U"]
     else:
         base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         program = sys.executable

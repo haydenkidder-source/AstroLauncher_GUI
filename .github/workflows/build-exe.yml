@@ -1,0 +1,125 @@
+name: Build Windows EXE
+
+# Builds a double-clickable Windows package (no Python needed):
+#   AstroLauncherGUI.exe  (the GUI, no console window)
+#   AstroLauncher.exe     (the launcher the GUI starts; self-update disabled by the GUI with -U)
+# The package is uploaded as a workflow artifact named "AstroLauncherGUI-windows".
+on:
+  push:
+    branches: ['claude/**', 'master']
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build EXE (Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-gui.txt
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-gui.txt pyinstaller
+
+      - name: Build launcher (AstroLauncher.exe)
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          python -m PyInstaller --noconfirm --clean --onedir --console --noupx `
+            --name AstroLauncher --contents-directory _launcher `
+            --add-data "$root\assets;assets" --icon "$root\assets\astrolauncherlogo.ico" `
+            --distpath "$root\dist\launcher" --workpath "$root\build\launcher" --specpath "$root\build" `
+            AstroLauncher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build GUI (AstroLauncherGUI.exe)
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx `
+            --name AstroLauncherGUI --contents-directory _gui `
+            --add-data "$root\astro_gui\world\actor_names.json;astro_gui\world" `
+            --icon "$root\assets\astrolauncherlogo.ico" `
+            --distpath "$root\dist\gui" --workpath "$root\build\gui" --specpath "$root\build" `
+            AstroLauncherGUI.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Assemble package
+        shell: pwsh
+        run: |
+          $pkg = "package\AstroLauncherGUI"
+          New-Item -ItemType Directory -Force $pkg | Out-Null
+          Copy-Item "dist\gui\AstroLauncherGUI\*" $pkg -Recurse
+          Copy-Item "dist\launcher\AstroLauncher\*" $pkg -Recurse
+          Copy-Item "packaging\START_HERE.txt" $pkg
+          Copy-Item "TESTING.md" $pkg
+          Get-ChildItem $pkg | Format-Table Name, Length -AutoSize
+          "{0:N0} bytes in package" -f (Get-ChildItem $pkg -Recurse -File | Measure-Object Length -Sum).Sum
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AstroLauncherGUI-windows
+          path: package/AstroLauncherGUI
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Smoke test - launcher exe starts
+        shell: pwsh
+        run: |
+          & "package\AstroLauncherGUI\AstroLauncher.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "AstroLauncher.exe --help exited $LASTEXITCODE" }
+
+      - name: Smoke test - GUI exe relays the launcher through its Windows helper
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $pkg = (Resolve-Path "package\AstroLauncherGUI").Path
+          $p = Start-Process -FilePath "$pkg\AstroLauncherGUI.exe" `
+            -ArgumentList @('--windows-launcher-child', "$pkg\AstroLauncher.exe", '--help') `
+            -RedirectStandardOutput helper.out -RedirectStandardError helper.err -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "helper did not exit within 90 s" }
+          "--- helper stdout"; Get-Content helper.out -ErrorAction SilentlyContinue
+          "--- helper stderr"; Get-Content helper.err -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "helper exited $($p.ExitCode)" }
+
+      - name: Smoke test - GUI window opens and stays up
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $pkg = (Resolve-Path "package\AstroLauncherGUI").Path
+          $p = Start-Process -FilePath "$pkg\AstroLauncherGUI.exe" -WorkingDirectory $pkg `
+            -RedirectStandardError gui.err -RedirectStandardOutput gui.out -PassThru
+          Start-Sleep -Seconds 15
+          $alive = -not $p.HasExited
+          "--- gui stdout"; Get-Content gui.out -ErrorAction SilentlyContinue
+          "--- gui stderr"; Get-Content gui.err -ErrorAction SilentlyContinue
+          if ($alive) { Stop-Process -Id $p.Id -Force } else { throw "GUI exited early with code $($p.ExitCode)" }
+
+      - name: Exploratory - GUI --autostart with a dummy server folder (informational)
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $pkg = (Resolve-Path "package\AstroLauncherGUI").Path
+          $srv = Join-Path $env:RUNNER_TEMP "dummy-server"
+          New-Item -ItemType Directory -Force $srv | Out-Null
+          Set-Content -Path "$srv\AstroServer.exe" -Value "not a real server"
+          $p = Start-Process -FilePath "$pkg\AstroLauncherGUI.exe" -WorkingDirectory $pkg `
+            -ArgumentList @('--path', $srv, '--autostart') -PassThru `
+            -RedirectStandardError auto.err -RedirectStandardOutput auto.out
+          Start-Sleep -Seconds 30
+          "GUI alive: $(-not $p.HasExited)"
+          "Launcher processes started by the GUI:"
+          Get-Process -Name AstroLauncher -ErrorAction SilentlyContinue | Format-Table Id, ProcessName
+          "--- launcher folder files"; Get-ChildItem $srv -Recurse -File | Select-Object -First 30 FullName
+          "--- launcher log tail"
+          Get-ChildItem "$srv\logs" -File -ErrorAction SilentlyContinue | ForEach-Object { "## $($_.Name)"; Get-Content $_.FullName -Tail 40 }
+          taskkill /T /F /PID $p.Id

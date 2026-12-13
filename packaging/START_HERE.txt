@@ -1,0 +1,25 @@
+AstroLauncher GUI (Windows build)
+==================================
+
+Double-click  AstroLauncherGUI.exe  to open the GUI. No Python needed.
+
+First run
+  1. Back up your Astroneer SaveGames folder first (this is a test build).
+  2. In the GUI, set the server folder (the one that contains AstroServer.exe,
+     e.g. D:\AstroneerServer) and press Start. The GUI remembers the folder.
+  3. Use Stop (not the window X) for a clean shutdown; closing the window asks first.
+
+Keep AstroLauncherGUI.exe and AstroLauncher.exe in the same folder (the GUI starts
+AstroLauncher.exe for you). The launcher's own self-update is switched off in this
+build, so it will not replace itself with a different version.
+
+Windows may show "Windows protected your PC" because the file is not code-signed:
+choose "More info" then "Run anyway". Antivirus tools sometimes flag PyInstaller
+programs; if that happens, restore the file / add an exception for this folder.
+
+Where things are
+  Launcher.ini and logs:     <server folder>\Launcher.ini, <server folder>\logs
+  World history database:    <server folder>\AstroLauncherGUI\history.sqlite
+
+Report problems with: what you clicked, what you expected, and the text from the
+GUI's Console page.
