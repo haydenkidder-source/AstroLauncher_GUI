@@ -1,10 +1,11 @@
 """Shared styling for the approved sidebar layout."""
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QSizePolicy,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QStyle, QStyleOptionButton, QStylePainter, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 
@@ -34,7 +35,9 @@ QPushButton:hover { background: #2a343e; }
 QPushButton:checked { background: #2d211b; color: #ffad78; border-color: #6a4129; }
 QPushButton[role="primary"] { background: #ff8a3d; color: #22130a; border-color: #ff8a3d; }
 QPushButton[role="primary"]:hover { background: #ffa366; }
-QPushButton:disabled { background: #161b22; color: #777f8b; border-color: #2b3139; }
+QPushButton:disabled, QPushButton[role="primary"]:disabled {
+    background: #161b22; color: #777f8b; border-color: #2b3139;
+}
 QPushButton[role="nav"] {
     text-align: left; padding: 10px 12px; background: transparent;
     border: 1px solid transparent; color: #b5bec8;
@@ -70,6 +73,26 @@ QSplitter::handle:vertical {
 
 GREEN = "#5fd27a"
 MUTED = "#8b949e"
+
+
+class ActionButton(QPushButton):
+    def paintEvent(self, event):
+        if self.isEnabled():
+            super().paintEvent(event)
+            return
+
+        # Draw disabled text in one pass to bypass the style's etched label.
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        text = option.text
+        option.text = ""
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        contents = self.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,
+                                               option, self)
+        painter.setPen(option.palette.color(QPalette.ColorGroup.Disabled,
+                                            QPalette.ColorRole.ButtonText))
+        painter.drawText(contents, Qt.AlignmentFlag.AlignCenter, text)
 
 
 def label(text, role=None):

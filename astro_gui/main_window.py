@@ -15,9 +15,9 @@ from PySide6.QtWidgets import (
 
 from .api_client import Poller, ServerSnapshot
 from .launcher import ANSI_RE, ansi_to_html, launcher_command, status_from_line
-from .procstats import ProcessTreeSampler
+from .procstats import ProcessTreeSampler, uptime_metric
 from .theme import (
-    GREEN, MUTED, STYLESHEET, Status, column, empty_players, heading, label,
+    GREEN, MUTED, STYLESHEET, ActionButton, Status, column, empty_players, heading, label,
     metric_card, panel, player_table, populate_players, row, rule,
 )
 
@@ -85,6 +85,7 @@ class MainWindow(QMainWindow):
         self._server_name = "Dedicated Server"
         self._process_stats = None
         self._sampler = ProcessTreeSampler()
+        self._launcher_executable = None
         self._players = []
 
         self.kill_timer = QTimer(self, singleShot=True)
@@ -157,7 +158,7 @@ class MainWindow(QMainWindow):
     def _actions(self):
         layout = row()
         buttons = (
-            QPushButton("Start"), QPushButton("Stop"), QPushButton("Restart"),
+            ActionButton("Start"), ActionButton("Stop"), ActionButton("Restart"),
         )
         for button, callback in zip(buttons, (self.start, self.stop, self.restart)):
             button.clicked.connect(callback)
@@ -379,10 +380,6 @@ class MainWindow(QMainWindow):
 
     def _refresh_metrics(self):
         snapshot = self.snapshot
-        uptime = "-"
-        if snapshot.seconds_in_game is not None:
-            hours, remainder = divmod(snapshot.seconds_in_game, 3600)
-            uptime = f"{hours}h {remainder // 60:02d}m"
         limit = snapshot.max_framerate
         known = snapshot.players_known
         count, capacity = snapshot.players_in_game, snapshot.max_players
@@ -392,16 +389,20 @@ class MainWindow(QMainWindow):
              f"{known} known players" if known is not None else "Capacity unavailable"),
             (metric_number(snapshot.avg_fps),
              f"{limit:g} FPS limit" if limit is not None else "No server telemetry"),
-            (uptime, "Server session" if self.proc else "Server stopped"),
         )
         for (value, detail), (text, subtext) in zip(self.metrics.values(), values):
             value.setText(text)
             detail.setText(subtext)
-        self._refresh_process_metric()
+        self._refresh_process_metrics()
 
-    def _refresh_process_metric(self):
-        value, detail = self.metrics["CPU / RAM"]
+    def _refresh_process_metrics(self):
         stats = self._process_stats
+        value, detail = self.metrics["Uptime"]
+        uptime, subtitle = uptime_metric(self.snapshot.seconds_in_game, stats, self.proc is not None)
+        value.setText(uptime)
+        detail.setText(subtitle)
+
+        value, detail = self.metrics["CPU / RAM"]
         value.setText(f"{stats.cpu_percent:.1f}% · {stats.rss_mb / 1024:.2f} GiB" if stats else "—")
         detail.setText("Server process" if self.proc else "No server process")
 
@@ -468,6 +469,7 @@ class MainWindow(QMainWindow):
         self.proc = QProcess(self)
         child_program, child_args = program, args
         if IS_WINDOWS:
+            self._launcher_executable = os.path.basename(program)
             child_program = sys.executable
             command = [program, *args]
             if getattr(sys, "frozen", False):
@@ -521,8 +523,10 @@ class MainWindow(QMainWindow):
     def _sample_process(self):
         if self.proc is None or self.proc.state() != QProcess.ProcessState.Running:
             return
-        self._process_stats = self._sampler.sample(int(self.proc.processId()))
-        self._refresh_process_metric()
+        self._process_stats = self._sampler.sample(
+            int(self.proc.processId()), launcher_executable=self._launcher_executable,
+        )
+        self._refresh_process_metrics()
 
     def stop(self):
         if self.proc is None or self.status == "stopping":
