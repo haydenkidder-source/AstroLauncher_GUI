@@ -14,9 +14,9 @@ PLAYERS = (
     ("Nova", "Owner"), ("Orbit", "Admin"), ("Vela", "Whitelisted"), ("Kepler", "Pending"),
 )
 ACTIVITY = (
-    ("INFO", "Nova left the server."),
-    ("CHAT", "Orbit: Meet at the shuttle in two minutes."),
     ("INFO", "Nova joined the server."),
+    ("CHAT", "Orbit: Meet at the shuttle in two minutes."),
+    ("INFO", "Nova left the server."),
     ("INFO", "Autosave completed for MY BASE."),
 )
 
@@ -32,15 +32,24 @@ class Launcher:
         self.started_at = time.monotonic()
         self.activity = -1
         self.ready = False
-        self.stopping = threading.Event()
+        self.stopping = False
+
+    def wait_for_stop(self, delay):
+        deadline = time.monotonic() + delay
+        while not self.stopping:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(remaining, 0.05))
+        return self.stopping
 
     def snapshot(self):
         ready = self.ready
         activity = self.activity
-        stopping = self.stopping.is_set()
+        stopping = self.stopping
         players = [
             {"playerGuid": str(index + 1), "playerName": name, "playerCategory": category,
-             "index": index, "inGame": ready and (index != 0 or activity in (2, 3))}
+             "index": index, "inGame": ready and (index != 0 or activity in (0, 1))}
             for index, (name, category) in enumerate(PLAYERS)
         ] if ready else []
         return {
@@ -71,16 +80,16 @@ class Launcher:
             (0.3, "Starting Server process"),
             (0.3, "Waiting for server registration."),
         ):
-            if self.stopping.wait(delay):
+            if self.wait_for_stop(delay):
                 break
             log("INFO", message)
 
         remaining = max(0, self.started_at + READY_AFTER - time.monotonic())
-        if not self.stopping.wait(remaining):
+        if not self.wait_for_stop(remaining):
             self.ready = True
             log("INFO", "Connected to server RCON.")
             log("INFO", f"Server ready! Took {READY_AFTER:g} seconds to register.")
-        while not self.stopping.wait(2):
+        while not self.wait_for_stop(2):
             self.activity = (self.activity + 1) % len(ACTIVITY)
             log(*ACTIVITY[self.activity])
 
@@ -96,7 +105,7 @@ def main():
     launcher = Launcher()
 
     def handle_stop(_signum, _frame):
-        launcher.stopping.set()
+        launcher.stopping = True
 
     signal.signal(signal.SIGINT, handle_stop)
     if hasattr(signal, "SIGBREAK"):

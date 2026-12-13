@@ -58,8 +58,7 @@ def _make_job(kernel):
         error = ctypes.get_last_error()
         kernel.CloseHandle(job)
         raise ctypes.WinError(error)
-    # Keep the native handle open until this process exits. The child inherits
-    # job membership but has no copy of the handle.
+    return job, limits
 
 
 def run(command):
@@ -71,7 +70,7 @@ def run(command):
     user = ctypes.WinDLL("user32")
     user.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
     user.ShowWindow(kernel.GetConsoleWindow(), 0)  # SW_HIDE
-    _make_job(kernel)
+    job, limits = _make_job(kernel)
     child = subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
@@ -85,7 +84,13 @@ def run(command):
             print(f"[GUI] Could not send CTRL_BREAK: {exc}", file=sys.stderr, flush=True)
 
     threading.Thread(target=relay_stop, daemon=True).start()
-    return child.wait()
+    code = child.wait()
+    # A normal launcher exit can intentionally leave a detached updater running.
+    # The handle retains kill-on-close if QProcess kills this relay before then.
+    limits.BasicLimitInformation.LimitFlags = 0
+    if kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        kernel.CloseHandle(job)
+    return code
 
 
 if __name__ == "__main__":

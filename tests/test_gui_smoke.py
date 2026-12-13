@@ -88,7 +88,7 @@ class TestGuiSmoke(unittest.TestCase):
 
         window.nav.button(1).click()
         self.assertEqual(window.pages.currentIndex(), 1)
-        self.assertIn("Server ready!", window.console.toPlainText())
+        self.wait_for(lambda: "Server ready!" in window.console.toPlainText(), "ready log")
         text = "Nova joined the server."
         self.wait_for(lambda: text in window.console.toPlainText(), "player join log")
         self.wait_for(lambda: window.players_table.cellWidget(0, 2).caption.text() == "In game",
@@ -110,5 +110,6 @@ class TestGuiSmoke(unittest.TestCase):
         self.wait_for(lambda: window.proc is not None and window.proc is not previous
                       and window.status == "starting", "restart startup")
         self.wait_for(lambda: window.snapshot.launcher_status == "ready", "restart ready")
-        self.assertEqual(window.console.toPlainText().count("Server ready!"), 3)
+        self.wait_for(lambda: window.console.toPlainText().count("Server ready!") == 3,
+                      "logs from all three sessions")
         self.assert_controls(start=False, stop=True, restart=True)

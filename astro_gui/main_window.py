@@ -99,7 +99,7 @@ class MainWindow(QMainWindow):
 
         self._build_window(server_path, ini)
         self._refresh_status()
-        self._refresh_overview()
+        self._refresh_web_settings()
 
     def _build_window(self, server_path, ini):
         central = QWidget()
@@ -239,6 +239,8 @@ class MainWindow(QMainWindow):
         options = QPushButton("Launch options")
         options.setCheckable(True)
         header.addWidget(options)
+        for button in (clear, options):
+            button.setStyleSheet("padding: 1px 8px;")
         log_layout.addLayout(header)
 
         launch_options = QWidget()
@@ -251,10 +253,12 @@ class MainWindow(QMainWindow):
         )
         self.path_edit = QLineEdit(server_path)
         self.path_edit.setPlaceholderText("Server folder (blank uses launcher folder)")
+        self.path_edit.editingFinished.connect(self._refresh_web_settings)
         self.browse_btn = QPushButton("Browse…")
         self.browse_btn.clicked.connect(self.browse)
         self.ini_edit = QLineEdit(ini)
         self.ini_edit.setFixedWidth(160)
+        self.ini_edit.editingFinished.connect(self._refresh_web_settings)
         controls.addWidget(label("Server path", "muted"))
         controls.addWidget(self.path_edit, 1)
         controls.addWidget(self.browse_btn)
@@ -414,6 +418,7 @@ class MainWindow(QMainWindow):
         path = QFileDialog.getExistingDirectory(self, "Select server folder", self.path_edit.text())
         if path:
             self.path_edit.setText(path)
+            self._refresh_web_settings()
 
     def append_line(self, line):
         bar = self.console.verticalScrollBar()
@@ -431,10 +436,7 @@ class MainWindow(QMainWindow):
     def system_message(self, text):
         self.append_line(f"\x1b[90m[GUI] {text}\x1b[0m")
 
-    def start(self):
-        if self.proc is not None:
-            return
-        self.restart_timer.stop()
+    def _launcher_invocation(self):
         path = self.path_edit.text().strip()
         ini = self.ini_edit.text().strip() or "Launcher.ini"
         if self.launcher_script:
@@ -443,6 +445,19 @@ class MainWindow(QMainWindow):
         else:
             program, args, workdir = launcher_command(os.path.abspath(path) if path else "", ini)
         cwd = path if os.path.isdir(path) else workdir
+        return program, args, cwd, ini
+
+    def _refresh_web_settings(self):
+        if self.proc is None:
+            _, _, cwd, ini = self._launcher_invocation()
+            self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
+            self._refresh_overview()
+
+    def start(self):
+        if self.proc is not None:
+            return
+        self.restart_timer.stop()
+        program, args, cwd, ini = self._launcher_invocation()
         self._web_port, self._web_disabled = web_configuration(os.path.join(cwd, ini))
 
         self._session += 1
