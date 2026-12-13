@@ -43,9 +43,16 @@ class TestGuiSaveControl(unittest.TestCase):
         (root / "Launcher.ini").write_text(
             "[AstroLauncher]\nDisableWebServer=true\n", encoding="utf-8",
         )
+        def parse_stub(path):
+            # the fake launcher's save has no world actors, which the real parser now rejects
+            return ({"actor_table_complete": True, "tether_count": 0, "actor_count": 1},
+                    [{"class": "ResourceNugget_Zinc_C", "category": "resource_nugget",
+                      "planet": "Sylva", "x": 0, "y": 0, "z": 0}], 0)
+
         window = MainWindow(
             str(root), launcher_script=str(FAKE_LAUNCHER),
             launcher_args=("--no-api", "--save-dir", str(save_dir)),
+            world_parse=parse_stub,
         )
         def close_window():
             window.close()

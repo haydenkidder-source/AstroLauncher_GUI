@@ -246,6 +246,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(self.metrics_row)
 
         player_panel, self.player_layout = panel()
+        self.player_panel = player_panel
         self.player_heading = heading("Players")
         self.known_players = label("", "muted")
         self.player_heading.addWidget(self.known_players)
@@ -426,9 +427,16 @@ class MainWindow(QMainWindow):
         self.description.setText(self._overview_description + suffix)
 
     def _fit_player_table(self):
-        # Never taller than the rows need; the layout gives it the rest of the page and
-        # the table scrolls. No height comes from the window, so the window can shrink again.
-        self.players_table.setMaximumHeight(32 + 56 * max(len(self._players), 1))
+        # The panel is never taller than its content; the layout gives it the rest of the
+        # page and the table scrolls. No height comes from the window, so it can shrink again.
+        rows = 32 + 56 * max(len(self._players), 1)
+        self.players_table.setMaximumHeight(rows)
+        margins = self.player_layout.contentsMargins()
+        content = rows if self._players else self.player_empty.maximumHeight()
+        self.player_panel.setMaximumHeight(
+            content + self.player_heading.sizeHint().height() + self.player_layout.spacing()
+            + margins.top() + margins.bottom() + 2  # the panel's 1px border
+        )
 
     def _refresh_metrics(self):
         snapshot = self.snapshot
