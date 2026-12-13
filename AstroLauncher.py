@@ -203,7 +203,7 @@ class AstroLauncher():
             # GUI stop request state; must exist before the stdin thread starts
             self._gui_stop_lock = Lock()
             self._gui_stop_requested = False
-            self._gui_stop_reason_used = False
+            self._shutdown_started = Lock()
             self._gui_stop_ready = False  # True once signal_handler is installed
             if stdin_control and sys.stdin is not None:
                 Thread(target=self.read_stdin_commands, daemon=True).start()
@@ -360,13 +360,19 @@ class AstroLauncher():
             AstroLogging.logPrint(f"{ermsg2}", "critical", True)
 
     def read_stdin_commands(self):
+        # Only this reader starts GUI saves. Keep reading while RCON is busy.
+        save_thread = None
         try:
             with open(sys.stdin.fileno(), "rb", buffering=0, closefd=False) as commands:
                 for line in commands:
                     command = line.strip()
                     try:
                         if command == b"save":
-                            self.request_gui_save()
+                            if save_thread is not None and save_thread.is_alive():
+                                AstroLogging.logPrint("GUI save refused: a save is already running")
+                                continue
+                            save_thread = Thread(target=self.request_gui_save, daemon=True)
+                            save_thread.start()
                         elif command == b"stop":
                             self.request_gui_stop()
                         else:
@@ -403,12 +409,6 @@ class AstroLauncher():
             return False
         AstroLogging.logPrint("Stop requested before the server started; exiting")
         return True
-
-    def _gui_stop_reason(self):
-        with self._gui_stop_lock:
-            via_gui = self._gui_stop_requested and not self._gui_stop_reason_used
-            self._gui_stop_reason_used = self._gui_stop_reason_used or via_gui
-        return "GUI" if via_gui else "signal"
 
     def request_gui_save(self):
         AstroLogging.logPrint("GUI requested a save")
@@ -727,8 +727,14 @@ class AstroLauncher():
 
     # pylint: disable=unused-argument
     def signal_handler(self, sig, frame):
+        # A second signal can interrupt this handler on the same thread.
+        # Keep the lock for the launcher lifetime and never block on it.
+        if not self._shutdown_started.acquire(blocking=False):
+            AstroLogging.logPrint("Shutdown already in progress")
+            return
+        source = "GUI" if self._gui_stop_requested else "signal"
         self.DedicatedServer.kill_server(
-            reason=f"Launcher shutting down via {self._gui_stop_reason()}", save=True)
+            reason=f"Launcher shutting down via {source}", save=True)
 
     def start_server(self, firstLaunch=False):
         """
@@ -895,30 +901,36 @@ class AstroLauncher():
     def configure_firewall(self):
         if not self.launcherConfig.AdminAutoConfigureFirewall:
             return
+
+        def firewall_query(args, *terms):
+            result = subprocess.run(
+                ["netsh", "advfirewall", *args], stdin=subprocess.DEVNULL,
+                capture_output=True, text=True, errors="replace", timeout=10)
+            # Match the same literal strings on a single line as findstr /L.
+            return any(all(term in line for term in terms) for line in result.stdout.splitlines())
+
         ALRule = None
         ALWRule = None
-        ASRule = None
-        launcherEXEPath = None
-        isFirewallEnabled = None
-        with os.popen(
-                'netsh advfirewall show currentprofile | findstr /L "State" | findstr /L "ON"') as fwCheck:
-            isFirewallEnabled = fwCheck.read()
-
-        if isFirewallEnabled:
+        try:
+            if not firewall_query(["show", "currentprofile"], "State", "ON"):
+                return
             serverExePath = ntpath.join(
-                self.astroPath, 'astro\\binaries\\win64\\astroserver-win64-shipping.exe')
-            ASRule = os.popen(
-                f'netsh advfirewall firewall show rule name=astroserver-win64-shipping.exe verbose | findstr /L "{serverExePath}"').read()
+                self.astroPath, r'astro\binaries\win64\astroserver-win64-shipping.exe')
+            show_rule = ["firewall", "show", "rule"]
+            ASRule = firewall_query(
+                [*show_rule, "name=astroserver-win64-shipping.exe", "verbose"], serverExePath)
 
             if self.isExecutable:
                 launcherEXEPath = ntpath.join(os.getcwd(), sys.argv[0])
-                ALRule = os.popen(
-                    f'netsh advfirewall firewall show rule name=astrolauncher.exe verbose | findstr /L "{launcherEXEPath}"').read()
+                ALRule = firewall_query(
+                    [*show_rule, "name=astrolauncher.exe", "verbose"], launcherEXEPath)
 
                 if not self.launcherConfig.DisableWebServer:
-                    ALWRule = os.popen(
-                        f'netsh advfirewall firewall show rule name=AstroLauncherWeb | findstr /L "{self.launcherConfig.WebServerPort}"').read()
-
+                    ALWRule = firewall_query(
+                        [*show_rule, "name=AstroLauncherWeb"], str(self.launcherConfig.WebServerPort))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            AstroLogging.logPrint(f"Could not query firewall settings: {exc}", "warning")
+        else:
             if not self.is_admin:
                 if (not ASRule)\
                         or (self.isExecutable and not ALRule)\
