@@ -20,6 +20,7 @@ from .world_chart import CENTER, ESTIMATED_CAPTIONS, LEFT, RIGHT, SERIES, TrendC
 
 ALERT_COLOR = "#ff8a3d"
 SAVE_TIMEOUT_MS = 60000
+CLOCK_TOLERANCE_S = 0.25
 DASH = "—"
 UNVERIFIED = "Unverified"
 
@@ -333,7 +334,10 @@ class WorldPage(QWidget):
     def record_snapshot(self, snapshot):
         if self.data is not None:
             self.data.submit("snapshot", snapshot)
-        if self._save_requested_at is not None and snapshot.mtime >= self._save_requested_at:
+        # File times can trail the clock that stamped the request by one clock tick (~16 ms on Windows),
+        # so a save finished a few milliseconds after the click must still count as new.
+        if (self._save_requested_at is not None
+                and snapshot.mtime >= self._save_requested_at - CLOCK_TOLERANCE_S):
             self._end_save()
 
     def record_health(self, snapshot):

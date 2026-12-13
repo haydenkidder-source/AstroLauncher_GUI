@@ -16,6 +16,7 @@ from .snapshot import MAX_SAVE_BYTES, SaveFile, parse_world
 
 QUICK_POLL_MS = 250
 SAVE_REQUEST_TIMEOUT = 60
+CLOCK_TOLERANCE_NS = 250_000_000
 BACKFILL_POLL_MS = 250
 # The game server can hold a save open while it writes. Wait for it instead of giving up.
 READ_ATTEMPTS = 4
@@ -165,7 +166,7 @@ class SaveWatcher(QObject):
         if self._stopping.is_set():
             return
         self._expected_until = time.monotonic() + SAVE_REQUEST_TIMEOUT
-        self._expected_mtime = time.time_ns()
+        self._expected_mtime = time.time_ns() - CLOCK_TOLERANCE_NS  # file times can trail the clock by a tick
         self._timer.start(min(self._poll_interval_ms, QUICK_POLL_MS))
 
     def _poll(self):

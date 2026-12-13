@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
+from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import patch
@@ -177,6 +178,22 @@ class WorldPageTests(unittest.TestCase):
         self.assertEqual(page.legend_captions["Nuggets"].text(), "Nuggets")
         self.assertEqual(page.loose_table.item(0, 1).text(), "2")
         self.assertEqual(page.subtitle.toolTip(), "")
+
+    def test_a_save_stamped_a_few_milliseconds_before_the_request_still_counts(self):
+        # Windows file times can trail the clock that stamped the click by one tick (~16 ms)
+        window = self.open_window()
+        page = window.world_page
+        requested_at = time.time()
+        page.begin_save(requested_at)
+        self.assertEqual(page.refresh_button.text(), "Saving...")
+        with patch.object(page.data, "submit"):
+            page.record_snapshot(SimpleNamespace(mtime=requested_at - 0.05))
+        self.assertEqual(page.refresh_button.text(), "Refresh now")
+        page.begin_save(requested_at)
+        with patch.object(page.data, "submit"):
+            page.record_snapshot(SimpleNamespace(mtime=requested_at - 5))
+        self.assertEqual(page.refresh_button.text(), "Saving...")  # a clearly older save does not
+        page._end_save()
 
     def test_refresh_sends_stdin_save_and_clears_when_new_save_arrives(self):
         (self.root / "Launcher.ini").write_text(
