@@ -10,6 +10,7 @@ pywin32-ctypes = "*"
 
 [packages]
 psutil = "*"
+pyside6 = "*"
 watchdog = "*"
 colorlog = "*"
 tornado = "*"

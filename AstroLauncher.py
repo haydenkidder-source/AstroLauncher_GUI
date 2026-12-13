@@ -243,7 +243,11 @@ class AstroLauncher():
             if disable_auto_update is not None:
                 self.launcherConfig.AutoUpdateLauncherSoftware = not disable_auto_update
             self.version = ALVERSION
-            colsize = os.get_terminal_size().columns
+            try:
+                colsize = os.get_terminal_size().columns
+            except OSError:
+                # output is piped (e.g. running under the GUI)
+                colsize = 0
             if colsize >= 77:
                 vText = "Version " + self.version[1:]
                 # pylint: disable=anomalous-backslash-in-string
@@ -655,6 +659,9 @@ class AstroLauncher():
                             reason="Launcher shutting down via exit",
                             save=True)
             signal.signal(signal.SIGINT, self.signal_handler)
+            if hasattr(signal, "SIGBREAK"):
+                # used by AstroLauncherGUI for a graceful stop on Windows
+                signal.signal(signal.SIGBREAK, self.signal_handler)
         else:
             self.check_for_server_update(serverStart=True)
             self.check_for_launcher_update(serverStart=True)
