@@ -116,7 +116,17 @@ jobs:
           $p = Start-Process -FilePath "$pkg\AstroLauncherGUI.exe" -WorkingDirectory $pkg `
             -ArgumentList @('--path', $srv, '--autostart') -PassThru `
             -RedirectStandardError auto.err -RedirectStandardOutput auto.out
-          Start-Sleep -Seconds 30
+          # does the packaged launcher serve /api (what the GUI polls for FPS, players, status)?
+          $api = $null; $apiError = ""; $waited = 0
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 3; $waited += 3
+            try { $api = Invoke-RestMethod -Uri "http://127.0.0.1:5000/api" -TimeoutSec 3; break }
+            catch { $apiError = $_.Exception.Message }
+          }
+          if ($api) {
+            "API reachable after ~$waited s: launcher status=$($api.status), stats is null: $($null -eq $api.stats), MaxServerFramerate=$($api.settings.MaxServerFramerate)"
+            "API top-level keys: $(($api | Get-Member -MemberType NoteProperty).Name -join ', ')"
+          } else { "API NOT reachable after $waited s: $apiError" }
           "GUI alive: $(-not $p.HasExited)"
           "Launcher processes started by the GUI:"
           Get-Process -Name AstroLauncher -ErrorAction SilentlyContinue | Format-Table Id, ProcessName
