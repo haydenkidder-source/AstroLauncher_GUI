@@ -479,12 +479,27 @@ class MainWindow(QMainWindow):
             (players if count is not None or capacity is not None else "—",
              f"{known} known players" if known is not None else "Capacity unavailable"),
             (metric_number(snapshot.avg_fps),
-             f"{limit:g} FPS limit" if limit is not None else "No server telemetry"),
+             self._fps_detail()),
         )
         for (value, detail), (text, subtext) in zip(self.metrics.values(), values):
             value.setText(text)
             detail.setText(subtext)
         self._refresh_process_metrics()
+
+    def _fps_detail(self):
+        """Say why there is no FPS yet instead of one vague message for every case."""
+        limit = self.snapshot.max_framerate
+        if limit is not None:
+            return f"{limit:g} FPS limit"
+        if self.proc is None:
+            return "Server not running"
+        if self._web_disabled:
+            return "Launcher web server is disabled"
+        if self.status == "starting":
+            return "Launcher still starting…"  # its web server comes up after the update checks
+        if self.status == "stopping":
+            return "Server stopping"
+        return "No server telemetry"  # running, but the launcher's API is not answering
 
     def _refresh_process_metrics(self):
         stats = self._process_stats
