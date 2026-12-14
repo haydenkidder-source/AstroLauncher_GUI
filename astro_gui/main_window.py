@@ -35,6 +35,8 @@ STALE_SECONDS = 5.0  # ... or this long without a successful poll
 HEADLESS_PLATFORMS = ("offscreen", "minimal")  # no user can answer the close prompt there
 CLOSE_PROMPT = ("The server is running. Closing the GUI will stop it, saving first. "
                 "Stop the server and close?")
+SETUP_PROMPT = ("Choose your server folder first: the folder that contains AstroServer.exe "
+                "(for example D:\\AstroneerServer). Then press Start.")
 PAGES = ("Overview", "Console", "Players", "World", "Settings")
 STATUSES = {
     "stopped": ("Stopped", MUTED),
@@ -236,6 +238,21 @@ class MainWindow(QMainWindow):
         banner_layout.addWidget(self.description)
         layout.addWidget(self.banner)
 
+        self.setup_banner, setup_layout = panel()
+        setup_layout.addWidget(label("Choose your server folder to get started", "section"))
+        setup_layout.addWidget(label(
+            "Pick the folder that contains AstroServer.exe (for example D:\\AstroneerServer). "
+            "The GUI remembers it. You can change it later under Console > Launch options.", "muted"))
+        choose_row = row(8)
+        self.choose_folder_btn = QPushButton("Choose server folder…")
+        self.choose_folder_btn.setProperty("role", "primary")
+        self.choose_folder_btn.clicked.connect(self.browse)
+        choose_row.addWidget(self.choose_folder_btn)
+        choose_row.addStretch()
+        setup_layout.addLayout(choose_row)
+        self.setup_banner.hide()
+        layout.addWidget(self.setup_banner)
+
         self.metrics_row = row(8)
         self.metrics = {}
         for name in ("Players", "Server FPS", "Uptime", "CPU / RAM"):
@@ -285,6 +302,7 @@ class MainWindow(QMainWindow):
         header.addWidget(clear)
         options = QPushButton("Launch options")
         options.setCheckable(True)
+        self.launch_options_btn = options
         header.addWidget(options)
         for button in (clear, options):
             button.setStyleSheet("padding: 1px 8px;")
@@ -301,6 +319,7 @@ class MainWindow(QMainWindow):
         self.path_edit = QLineEdit(server_path)
         self.path_edit.setPlaceholderText("Server folder (the one containing AstroServer.exe)")
         self.path_edit.editingFinished.connect(self._refresh_web_settings)
+        self.path_edit.textChanged.connect(self._update_setup_banner)
         self.browse_btn = QPushButton("Browse…")
         self.browse_btn.clicked.connect(self.browse)
         self.ini_edit = QLineEdit(ini)
@@ -314,6 +333,9 @@ class MainWindow(QMainWindow):
         launch_options.hide()
         options.toggled.connect(launch_options.setVisible)
         log_layout.addWidget(launch_options)
+        self.launch_options = launch_options
+        if not self.launcher_script and not self._server_path_valid():
+            options.setChecked(True)  # show where the server folder goes until it is set
 
         self.console = QPlainTextEdit()
         self.console.setObjectName("log")
@@ -359,6 +381,13 @@ class MainWindow(QMainWindow):
             control.setEnabled(not running)
         self._update_world_controls()
         self._update_log_detail()
+        self._update_setup_banner()
+
+    def _update_setup_banner(self):
+        """Show the 'choose your server folder' card until a valid folder is set."""
+        needed = (self.proc is None and not self.launcher_script
+                  and not self._server_path_valid())
+        self.setup_banner.setVisible(needed)
 
     def _refresh_overview(self):
         snapshot = self.snapshot
@@ -499,6 +528,20 @@ class MainWindow(QMainWindow):
     def system_message(self, text):
         self.append_line(f"\x1b[90m[GUI] {text}\x1b[0m")
 
+    def _ask_for_server_folder(self):
+        """Tell the user why Start did nothing and offer the folder chooser."""
+        if QGuiApplication.platformName() in HEADLESS_PLATFORMS:
+            return
+        box = QMessageBox(QMessageBox.Icon.Information, "AstroLauncher", SETUP_PROMPT,
+                          QMessageBox.StandardButton.NoButton, self)
+        choose = box.addButton("Choose folder…", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(choose)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is choose:
+            self.browse()
+
     def _server_path_valid(self):
         path = self.path_edit.text().strip()
         return bool(path) and os.path.isfile(os.path.join(path, "AstroServer.exe"))
@@ -590,6 +633,7 @@ class MainWindow(QMainWindow):
             self.system_message(
                 "Set the server path (the folder that contains AstroServer.exe) "
                 "in Launch options, then press Start.")
+            self._ask_for_server_folder()
             return
         if not self.launcher_script:
             # remember the server folder for the next run

@@ -60,6 +60,44 @@ class StartGuardTests(unittest.TestCase):
         window = self.make_window(folder)
         self.assertTrue(window._server_path_valid())
 
+    def test_setup_card_and_launch_options_show_until_the_folder_is_set(self):
+        folder = self.make_folder()
+        window = self.make_window("")
+        self.assertFalse(window.setup_banner.isHidden())
+        self.assertFalse(window.launch_options.isHidden())  # the path box is not tucked away
+        Path(folder, "AstroServer.exe").write_bytes(b"")
+        window.path_edit.setText(folder)
+        self.assertTrue(window.setup_banner.isHidden())
+
+    def test_setup_card_is_not_shown_for_a_valid_folder(self):
+        folder = self.make_folder()
+        Path(folder, "AstroServer.exe").write_bytes(b"")
+        window = self.make_window(folder)
+        self.assertTrue(window.setup_banner.isHidden())
+        self.assertTrue(window.launch_options.isHidden())
+
+    def test_start_without_a_folder_asks_for_one(self):
+        window = self.make_window("")
+        with mock.patch.object(window, "_ask_for_server_folder") as ask:
+            window.start()
+        ask.assert_called_once()
+        self.assertIsNone(window.proc)
+
+    def test_the_prompt_offers_the_folder_chooser(self):
+        window = self.make_window("")
+        with mock.patch("astro_gui.main_window.QGuiApplication.platformName", return_value="windows"), \
+                mock.patch("astro_gui.main_window.QMessageBox") as box_class, \
+                mock.patch.object(window, "browse") as browse:
+            box = box_class.return_value
+            choose, cancel = object(), object()
+            box.addButton.side_effect = [choose, cancel, choose, cancel]
+            box.clickedButton.return_value = choose
+            window._ask_for_server_folder()
+            browse.assert_called_once()
+            box.clickedButton.return_value = cancel
+            window._ask_for_server_folder()
+            browse.assert_called_once()  # cancelling does not open the chooser
+
 
 if __name__ == "__main__":
     unittest.main()

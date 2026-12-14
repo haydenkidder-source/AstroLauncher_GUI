@@ -1,6 +1,7 @@
 """Regression tests for the Overview layout and poll-failure polish."""
 
 import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -58,9 +59,13 @@ class UiTestCase(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def make_window(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        window = MainWindow(os.path.join(temporary.name, "missing"))
+        temporary = tempfile.mkdtemp()
+        # ignore_errors: the history writer may still be closing its database
+        self.addCleanup(shutil.rmtree, temporary, ignore_errors=True)
+        server = os.path.join(temporary, "server")  # a set-up folder: no first-run card
+        os.makedirs(server)
+        open(os.path.join(server, "AstroServer.exe"), "wb").close()
+        window = MainWindow(server)
         self.addCleanup(self.close_window, window)
         window.show()
         return window
